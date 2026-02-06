@@ -1,0 +1,20 @@
+# 忽略所有權重檔
+*.pth
+*.pt
+*.tar
+*.onnx
+*.txt
+*.csv
+*.png
+# 忽略資料集圖片
+data/
+results/
+snapshots/
+snapshots_fine_tune/
+snapshots_95_105/
+archive/
+# 忽略 Log 和暫存檔
+runs/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
