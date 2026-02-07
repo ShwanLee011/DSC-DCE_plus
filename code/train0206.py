@@ -42,25 +42,26 @@ def train(args):
     DCE_net = model.enhance_net_nosci(scale_factor).to(device)
     
     # --- 載入權重邏輯 (優先找 95，沒有就找 100) ---
-    start_epoch = 95 # 預設起始點
+    start_epoch = 120 # 預設起始點
     
-    resume_path_95 = os.path.join(src_snapshots, "Epoch95.pth")
-    resume_path_100 = os.path.join(src_snapshots, "Epoch100.pth")
+    resume_path_120 = os.path.join(src_snapshots, "Epoch120.pth")
+    resume_path_130 = os.path.join(src_snapshots, "Epoch130.pth")
 
-    if os.path.exists(resume_path_95):
-        print(f"✅ 讀取 Epoch 95: {resume_path_95}")
-        DCE_net.load_state_dict(torch.load(resume_path_95))
-        start_epoch = 95
-    elif os.path.exists(resume_path_100):
-        print(f"⚠️ 沒看到 95，改讀取 Epoch 100: {resume_path_100}")
-        DCE_net.load_state_dict(torch.load(resume_path_100))
-        start_epoch = 100
+    if os.path.exists(resume_path_120):
+        print(f"✅ 讀取 Epoch 120: {resume_path_120}")
+        DCE_net.load_state_dict(torch.load(resume_path_120))
+        start_epoch = 120
+
+    elif os.path.exists(resume_path_130):
+        print(f"⚠️ 沒看到 120，改讀取 Epoch 130: {resume_path_130}")
+        DCE_net.load_state_dict(torch.load(resume_path_130))
+        start_epoch = 130
     else:
         print("❌ 錯誤：找不到 Epoch 95 也找不到 Epoch 100，請確認原始 snapshots 資料夾！")
         return # 直接結束
 
     # --- 強制設定微調參數 ---
-    target_epoch = 106 # 跑到 105 為止
+    target_epoch = 130 # 跑到 105 為止
     save_iter = 1      # 每 1 個 Epoch 都存！
     
     print(f"🎯 微調任務啟動：從 Epoch {start_epoch} 跑到 Epoch {target_epoch-1}")
@@ -82,7 +83,7 @@ def train(args):
     L_exp = loss.L_Exp(16, 0.6)
     L_TV = loss.L_TV()
     L_he = loss.L_HE()
-    L_jsd = loss.L_JSD()
+    L_fidelity = loss.L_Fidelity()
 
     optimizer = optim.Adam(DCE_net.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     
@@ -103,9 +104,9 @@ def train(args):
             Loss_Col = 5 * torch.mean(L_color(enhanced_image))
             Loss_Exp = 10 * torch.mean(L_exp(enhanced_image))
             Loss_HE = 1.0 * L_he(enhanced_image)
-            Loss_JSD = 0.5 * L_jsd(enhanced_image, img_lowlight)
+            Loss_Fidelity = 0.5 * L_fidelity(enhanced_image, img_lowlight)
 
-            loss_total = Loss_TV + Loss_Spa + Loss_Col + Loss_Exp + Loss_HE + Loss_JSD
+            loss_total = Loss_TV + Loss_Spa + Loss_Col + Loss_Exp + Loss_HE + Loss_Fidelity
 
             loss_total.backward()
             optimizer.step()

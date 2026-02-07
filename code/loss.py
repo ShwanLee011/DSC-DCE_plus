@@ -20,6 +20,7 @@ class L_Spatial(nn.Module):
         self.pool = nn.AvgPool2d(4)
 
     def forward(self, org, enhance):
+        # 確保 Kernel 在正確的裝置上 (GPU/CPU)
         device = enhance.device
         weight_left = self.kernel_left.to(device)
         weight_right = self.kernel_right.to(device)
@@ -31,10 +32,26 @@ class L_Spatial(nn.Module):
         
         p_org, p_enh = self.pool(org_mean), self.pool(enh_mean)
         
+        # 上下左右四個方向都要算
         d_o_l = F.conv2d(p_org, weight_left, padding=1)
         d_e_l = F.conv2d(p_enh, weight_left, padding=1)
-        # ... (以此類推對應所有方向，為縮減篇幅此處省略其餘三個，請在實作中補齊)
-        return torch.pow(d_o_l - d_e_l, 2).mean() # 此處僅範例，請完整相加四個方向
+        
+        d_o_r = F.conv2d(p_org, weight_right, padding=1)
+        d_e_r = F.conv2d(p_enh, weight_right, padding=1)
+        
+        d_o_u = F.conv2d(p_org, weight_up, padding=1)
+        d_e_u = F.conv2d(p_enh, weight_up, padding=1)
+        
+        d_o_d = F.conv2d(p_org, weight_down, padding=1)
+        d_e_d = F.conv2d(p_enh, weight_down, padding=1)
+
+        d_left = torch.pow(d_o_l - d_e_l, 2).mean()
+        d_right = torch.pow(d_o_r - d_e_r, 2).mean()
+        d_up = torch.pow(d_o_u - d_e_u, 2).mean()
+        d_down = torch.pow(d_o_d - d_e_d, 2).mean()
+
+        # 加總回傳
+        return d_left + d_right + d_up + d_down
 
 class L_Exp(nn.Module):
     def __init__(self, patch_size=16, mean_val=0.6):
@@ -66,7 +83,9 @@ class L_HE(nn.Module):
         target = (torch.ones_like(hist_prob) / self.bins).to(x.device)
         return F.kl_div(torch.log(hist_prob + 1e-6), target, reduction='batchmean')
 
-class L_JSD(nn.Module):
-    def __init__(self): super(L_JSD, self).__init__()
-    def forward(self, A, A_inv):
-        return torch.mean(torch.pow(A - A_inv, 2))
+# ✅ 這邊是你改好的，非常完美！
+class L_Fidelity(nn.Module):
+    def __init__(self): super(L_Fidelity, self).__init__()
+    def forward(self, img1, img2):
+        # 計算兩張圖的 MSE，強迫 img1 (輸出) 接近 img2 (輸入)
+        return torch.mean(torch.pow(img1 - img2, 2))

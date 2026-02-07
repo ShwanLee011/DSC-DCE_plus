@@ -25,7 +25,7 @@ def lowlight(args):
 
     # --- 迴圈設定：跑 Epoch 95 到 105 ---
     # 因為 train0206 是跑 95-105
-    for epoch in range(95, 106):
+    for epoch in range(120, 130):
         
         # 組合權重檔路徑
         ckpt_path = os.path.join(snapshot_dir, f"Epoch{epoch}.pth")

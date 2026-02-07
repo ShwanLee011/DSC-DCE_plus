@@ -79,9 +79,8 @@ def train(args):
     L_spatial = loss.L_Spatial()
     L_exp = loss.L_Exp(16, 0.6)
     L_TV = loss.L_TV()
-    # 新增：加入 HE 和 JSD Loss
     L_he = loss.L_HE()
-    L_jsd = loss.L_JSD()
+    L_fidelity = loss.L_Fidelity()
 
     optimizer = optim.Adam(DCE_net.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     
@@ -107,10 +106,10 @@ def train(args):
             
             # 新 Loss 的權重計算
             Loss_HE = 1.0 * L_he(enhanced_image)
-            Loss_JSD = 0.5 * L_jsd(enhanced_image, img_lowlight)
+            Loss_Fidelity = 0.5 * L_fidelity(enhanced_image, img_lowlight)
 
             # 總 Loss
-            loss_total = Loss_TV + Loss_Spa + Loss_Col + Loss_Exp + Loss_HE + Loss_JSD
+            loss_total = Loss_TV + Loss_Spa + Loss_Col + Loss_Exp + Loss_HE + Loss_Fidelity
 
             loss_total.backward()
             optimizer.step()
@@ -121,7 +120,7 @@ def train(args):
                 
             current_step = epoch * len(train_loader) + iteration
             writer.add_scalar('Loss/Total', loss_total.item(), current_step)
-            writer.add_scalar('Loss/JSD', Loss_JSD.item(), current_step)
+            writer.add_scalar('Loss/Fidelity', Loss_Fidelity.item(), current_step)
             writer.add_scalar('Loss/HE', Loss_HE.item(), current_step)
 
         # 存檔
