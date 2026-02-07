@@ -21,10 +21,10 @@ def train(args):
     src_snapshots = os.path.join(project_root, "snapshots")
     
     # 【目的】新的存檔位置 (寫入) -> 這樣就不會混在一起
-    dst_snapshots = os.path.join(project_root, "snapshots_fine_tune")
+    dst_snapshots = os.path.join(project_root, "snapshots_0207")
     
     # Log 也分開，方便你看曲線
-    log_dir = os.path.join(project_root, "runs", "O_Net_FineTune_0206") 
+    log_dir = os.path.join(project_root, "runs", "O_Net_FineTune_0207") 
 
     # 自動建立新資料夾
     if not os.path.exists(dst_snapshots):
@@ -42,26 +42,26 @@ def train(args):
     DCE_net = model.enhance_net_nosci(scale_factor).to(device)
     
     # --- 載入權重邏輯 (優先找 95，沒有就找 100) ---
-    start_epoch = 120 # 預設起始點
+    start_epoch = 115 # 預設起始點
     
-    resume_path_120 = os.path.join(src_snapshots, "Epoch120.pth")
-    resume_path_130 = os.path.join(src_snapshots, "Epoch130.pth")
+    resume_path_115 = os.path.join(src_snapshots, "Epoch115.pth")
+    resume_path_125 = os.path.join(src_snapshots, "Epoch125.pth")
 
-    if os.path.exists(resume_path_120):
-        print(f"✅ 讀取 Epoch 120: {resume_path_120}")
-        DCE_net.load_state_dict(torch.load(resume_path_120))
-        start_epoch = 120
+    if os.path.exists(resume_path_115):
+        print(f"✅ 讀取 Epoch 115: {resume_path_115}")
+        DCE_net.load_state_dict(torch.load(resume_path_115))
+        start_epoch = 115
 
-    elif os.path.exists(resume_path_130):
-        print(f"⚠️ 沒看到 120，改讀取 Epoch 130: {resume_path_130}")
-        DCE_net.load_state_dict(torch.load(resume_path_130))
-        start_epoch = 130
+    elif os.path.exists(resume_path_125):
+        print(f"⚠️ 沒看到 115，改讀取 Epoch 125: {resume_path_125}")
+        DCE_net.load_state_dict(torch.load(resume_path_125))
+        start_epoch = 125
     else:
-        print("❌ 錯誤：找不到 Epoch 95 也找不到 Epoch 100，請確認原始 snapshots 資料夾！")
+        print("❌ 錯誤：找不到 Epoch 115 也找不到 Epoch 125，請確認原始 snapshots 資料夾！")
         return # 直接結束
 
     # --- 強制設定微調參數 ---
-    target_epoch = 130 # 跑到 105 為止
+    target_epoch =125 # 跑到 105 為止
     save_iter = 1      # 每 1 個 Epoch 都存！
     
     print(f"🎯 微調任務啟動：從 Epoch {start_epoch} 跑到 Epoch {target_epoch-1}")

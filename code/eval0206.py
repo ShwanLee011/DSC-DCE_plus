@@ -27,7 +27,7 @@ def evaluate_loop():
     gt_folder = os.path.join(project_root, 'data', 'test_data_gt') 
     
     # 👇👇👇【修改 2：評估範圍改為 95 ~ 105】👇👇👇
-    target_epochs = range(120,130)
+    target_epochs = range(116,125)
 
     # --- 初始化指標模型 ---
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

@@ -14,7 +14,7 @@ def lowlight(args):
     project_root = os.path.dirname(script_dir)
     
     # 1. 讀取權重的地方 (改成新的 fine_tune 資料夾)
-    snapshot_dir = os.path.join(project_root, "snapshots_fine_tune")
+    snapshot_dir = os.path.join(project_root, "snapshots_0207")
     
     # 2. 存圖片的地方 (也改成新的，跟原本的區隔開)
     result_root = os.path.join(project_root, 'data', 'result_fine_tune')
@@ -23,9 +23,10 @@ def lowlight(args):
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # --- 迴圈設定：跑 Epoch 95 到 105 ---
-    # 因為 train0206 是跑 95-105
-    for epoch in range(120, 130):
+    # --- 迴圈設定：跑 Epoch 115 到 125 ---
+    # 因為 train0206 是跑115-125
+
+    for epoch in range(116, 125):
         
         # 組合權重檔路徑
         ckpt_path = os.path.join(snapshot_dir, f"Epoch{epoch}.pth")
