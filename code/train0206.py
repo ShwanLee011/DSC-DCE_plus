@@ -9,7 +9,7 @@ from torch.utils.tensorboard import SummaryWriter
 import model
 import loss
 import dataloader
-
+import datetime
 def train(args):
     # --- 路徑設定 ---
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -22,9 +22,10 @@ def train(args):
     
     # 【目的】新的存檔位置 (寫入) -> 這樣就不會混在一起
     dst_snapshots = os.path.join(project_root, "snapshots_0207")
-    
-    # Log 也分開，方便你看曲線
-    log_dir = os.path.join(project_root, "runs", "O_Net_FineTune_0207") 
+    # 取得當下時間，格式例如：20260223_103000
+    current_time = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 把時間加到資料夾名稱後面
+    log_dir = os.path.join(project_root, "runs", f"O_Net_Final_{current_time}")
 
     # 自動建立新資料夾
     if not os.path.exists(dst_snapshots):

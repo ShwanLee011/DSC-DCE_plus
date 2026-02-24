@@ -9,6 +9,7 @@ from torch.utils.tensorboard import SummaryWriter
 import model
 import loss
 import dataloader
+import datetime
 
 def train(args):
     # --- 路徑設定 ---
@@ -18,8 +19,10 @@ def train(args):
     
     train_images_path = os.path.join(project_root, "data", "train")
     snapshots_folder = os.path.join(project_root, "snapshots")
-    log_dir = os.path.join(project_root, "runs", "O_Net_Final") # Log 名稱
-
+    # 取得當下時間，格式例如：20260223_103000
+    current_time = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 把時間加到資料夾名稱後面
+    log_dir = os.path.join(project_root, "runs", f"O_Net_Final_{current_time}")
     # 防呆機制
     if not os.path.exists(snapshots_folder):
         os.makedirs(snapshots_folder)
