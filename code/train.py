@@ -78,6 +78,7 @@ def train(args):
     )
 
     # --- Loss 初始化 ---
+    
     L_color = loss.L_Color()
     L_spatial = loss.L_Spatial()
     L_exp = loss.L_Exp(16, 0.6)
@@ -112,7 +113,7 @@ def train(args):
             Loss_Fidelity = 0.5 * L_fidelity(enhanced_image, img_lowlight)
 
             # 總 Loss
-            loss_total = Loss_TV + Loss_Spa + Loss_Col + Loss_Exp + Loss_HE + Loss_Fidelity
+            loss_total =  Loss_Spa + Loss_Col + Loss_Exp +Loss_TV + Loss_HE + Loss_Fidelity
 
             loss_total.backward()
             optimizer.step()
