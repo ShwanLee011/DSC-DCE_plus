@@ -100,7 +100,7 @@ def train(args):
             optimizer.zero_grad()
             
             # 接 3 個回傳值
-            enhanced_image, A, A_inv = DCE_net(img_lowlight)
+            enhanced_image, A, _ = DCE_net(img_lowlight)
 
             # --- Loss 計算 ---
             Loss_TV = 200 * L_TV(A)
