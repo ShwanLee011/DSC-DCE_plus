@@ -1,0 +1,7 @@
+{
+    "python.defaultInterpreterPath": "C://Users//user0//miniconda3//envs//zero_dce//python.exe",
+    "python.terminal.activateEnvironment": true,
+    "python-envs.defaultEnvManager": "ms-python.python:conda",
+    "python-envs.defaultPackageManager": "ms-python.python:conda",
+    "git.ignoreLimitWarning": true
+}
