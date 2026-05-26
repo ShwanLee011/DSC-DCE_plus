@@ -6,10 +6,14 @@
 *.txt
 *.csv
 *.png
+*.jpg
 *.zip
 *.docx
 *.pdf
 *.pptx
+*.xlsx
+*.rar
+
 # 忽略資料集圖片
 data/
 results/
@@ -17,6 +21,9 @@ snapshots/
 snapshots_fine_tune/
 snapshots_95_105/
 archive/
+SICE/
+Dataset_Part1 /
+Zero-DCE_extension-main/
 # 忽略 Log 和暫存檔
 runs/
 __pycache__/

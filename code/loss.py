@@ -83,7 +83,6 @@ class L_HE(nn.Module):
         target = (torch.ones_like(hist_prob) / self.bins).to(x.device)
         return F.kl_div(torch.log(hist_prob + 1e-6), target, reduction='batchmean')
 
-# ✅ 這邊是你改好的，非常完美！
 class L_Fidelity(nn.Module):
     def __init__(self): super(L_Fidelity, self).__init__()
     def forward(self, img1, img2):

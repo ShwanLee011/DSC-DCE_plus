@@ -44,7 +44,7 @@ if __name__ == '__main__':
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     
     # 🎯 你的王牌權重路徑 (請確認檔名是否完全一致)
-    snapshot_path = os.path.join(project_root, "data", "Best_Model_121.pth")
+    snapshot_path = os.path.join(project_root, "data", "D:\My_Master_Project\Wo_L2_0429")
     
     # 載入模型
     DCE_net = model.enhance_net_nosci().to(device)

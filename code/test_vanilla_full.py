@@ -16,7 +16,7 @@ def inference_for_epoch(epoch, device, project_root):
     # --- 路徑設定 ---
     snapshot_name = f"Epoch{epoch}.pth"
     # 指向你剛才在 train.py 設定的資料夾
-    snapshot_path = os.path.join(project_root, "snapshots_Vanilla_full", snapshot_name)
+    snapshot_path = os.path.join(project_root, "snapshot_Vanilla_full", snapshot_name)
     save_folder = os.path.join(project_root, "data", "result_Vanilla_full", f"Epoch{epoch}")
     
     if not os.path.exists(snapshot_path):
