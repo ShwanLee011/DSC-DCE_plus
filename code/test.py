@@ -77,7 +77,7 @@ def inference_for_epoch(epoch, device, project_root, args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--snapshot_folder', type=str, required=True, help="權重資料夾名稱")
-    parser.add_argument('--step', type=int, default=5, help="間隔多少 Epoch 測一次")
+    parser.add_argument('--step', type=int, default=1, help="間隔多少 Epoch 測一次")
     parser.add_argument('--model_type', type=str, default='default', choices=['default', 'vanilla', 'pure'])
     args = parser.parse_args()
 
