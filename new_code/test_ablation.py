@@ -105,11 +105,11 @@ if __name__ == '__main__':
     # ── 各消融組設定：(model_type, snapshot_資料夾絕對路徑) ──────
     # 請將下方路徑替換成你實際訓練產生的資料夾名稱
     ablation_configs = [
-        ('A', r"D:\My_Master_Project\snapshot_ablation_XXXXXX_A_noHE"),
-        ('B', r"D:\My_Master_Project\snapshot_ablation_XXXXXX_B_noHE"),
-        ('C', r"D:\My_Master_Project\snapshot_ablation_XXXXXX_C_noHE"),
-        ('D', r"D:\My_Master_Project\snapshot_ablation_XXXXXX_D_HE"),
-        ('E', r"D:\My_Master_Project\snapshot_ablation_XXXXXX_E_HE"),
+        ('A', r"D:\My_Master_Project\snapshot_ablation_20260602_151245_A_noHE"),
+        ('B', r"D:\My_Master_Project\snapshot_ablation_20260602_160039_B_noHE"),
+        ('C', r"D:\My_Master_Project\snapshot_ablation_20260602_164918_C_noHE"),
+        ('D', r"D:\My_Master_Project\snapshot_ablation_20260602_202202_D_HE"),
+        ('E', r"D:\My_Master_Project\snapshot_ablation_20260602_210231_E_HE"),
     ]
 
     for model_type, snapshot_dir in ablation_configs:

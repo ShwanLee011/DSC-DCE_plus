@@ -167,11 +167,11 @@ if __name__ == '__main__':
     # (group_label, model_type, he_flag, result_資料夾路徑)
     # 訓練完成後把路徑填入
     group_configs = [
-        ("A", "A", "No",  r"D:\My_Master_Project\result_ablation_XXXXXX_A_noHE"),
-        ("B", "B", "No",  r"D:\My_Master_Project\result_ablation_XXXXXX_B_noHE"),
-        ("C", "C", "No",  r"D:\My_Master_Project\result_ablation_XXXXXX_C_noHE"),
-        ("D", "D", "Yes", r"D:\My_Master_Project\result_ablation_XXXXXX_D_HE"),
-        ("E", "E", "Yes", r"D:\My_Master_Project\result_ablation_XXXXXX_E_HE"),
+        ("A", "A", "No",  r"D:\My_Master_Project\result_ablation_20260602_151245_A_noHE"),
+        ("B", "B", "No",  r"D:\My_Master_Project\result_ablation_20260602_160039_B_noHE"),
+        ("C", "C", "No",  r"D:\My_Master_Project\result_ablation_20260602_164918_C_noHE"),
+        ("D", "D", "Yes", r"D:\My_Master_Project\result_ablation_20260602_202202_D_HE"),
+        ("E", "E", "Yes", r"D:\My_Master_Project\result_ablation_20260602_210231_E_HE"),
     ]
 
     # 各組對應的描述標籤（方便論文表格）

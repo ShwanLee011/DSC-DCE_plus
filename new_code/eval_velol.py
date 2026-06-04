@@ -1,13 +1,13 @@
 """
 eval_velol.py
 ────────────────────────────────────────────────────────────────
-對 test_velol.py 的輸出計算量化指標：PSNR / SSIM / LPIPS / NIQE / MAE
-GT 使用 VE-LOL-L/Test/gt/
+對 test_velol.py 的輸出計算量化指標。
+自動分開處理 Cap（真實）和 Syn（合成）兩個子集，
+各自對應正確的 GT 資料夾，輸出兩份 CSV。
 
-全部用 input() 輸入路徑，不用 argparse。
-
-輸出：
-  result_velol_XXX/EVAL_REPORT_velol_XXX.csv
+🚀 [升級] 內建智慧檔名對齊術：
+  - 自動將 Cap 資料夾內的生成的 low 前綴，完美對齊 GT 內的 normal 前綴與後半部數字。
+  - 同時完全保留對 Syn 資料夾（原檔名配對）的完美相容。
 ────────────────────────────────────────────────────────────────
 """
 
@@ -37,13 +37,13 @@ def ask(prompt, allow_empty=False):
         print("  ⚠️  不能空白，請重新輸入。")
 
 
-def evaluate_epoch_folder(pred_folder, gt_folder, device, lpips_model, niqe_metric):
+def evaluate_folder(pred_folder, gt_folder, device, lpips_model, niqe_metric):
+    """計算單一資料夾（一個 epoch 的一個 subset）的平均指標[cite: 6]"""
     img_list = sorted(
         [x for x in glob.glob(os.path.join(pred_folder, "*.*"))
          if x.lower().endswith(('.png', '.jpg', '.jpeg'))],
         key=lambda x: natural_key(os.path.basename(x))
     )
-
     if not img_list:
         return None
 
@@ -51,62 +51,103 @@ def evaluate_epoch_folder(pred_folder, gt_folder, device, lpips_model, niqe_metr
     matched = 0
 
     for img_path in img_list:
-        name    = os.path.basename(img_path)
-        stem    = os.path.splitext(name)[0]
+        name = os.path.basename(img_path)
+        stem = os.path.splitext(name)[0]
 
-        # VE-LOL gt 資料夾的檔名與 input 相同，副檔名可能是 png 或 jpg
-        # 依序嘗試常見副檔名
+        # 🚀 智慧檔名對齊：如果是 Cap 組生成的 low 前綴，自動轉為對應的 normal 前綴與數字去配對 GT
+        if stem.startswith('low'):
+            gt_stem = stem.replace('low', 'normal', 1)
+        else:
+            gt_stem = stem
+
         gt_path = None
         for ext in ['.png', '.jpg', '.jpeg']:
-            candidate = os.path.join(gt_folder, stem + ext)
-            if os.path.exists(candidate):
-                gt_path = candidate
+            c = os.path.join(gt_folder, gt_stem + ext)
+            if os.path.exists(c):
+                gt_path = c
                 break
-
         if gt_path is None:
             continue
 
         matched += 1
-
         pred_pil = Image.open(img_path).convert('RGB')
         gt_pil   = Image.open(gt_path).convert('RGB')
-
         if gt_pil.size != pred_pil.size:
             gt_pil = gt_pil.resize(pred_pil.size, Image.LANCZOS)
 
         pred_np = np.array(pred_pil)
         gt_np   = np.array(gt_pil)
 
-        # PSNR / SSIM / MAE
         psnr_l.append(psnr_fn(gt_np, pred_np, data_range=255))
         ssim_l.append(ssim_fn(gt_np, pred_np, data_range=255, channel_axis=2))
         mae_l.append(np.mean(
             np.abs(gt_np.astype(np.float32) - pred_np.astype(np.float32)) / 255.0
         ))
 
-        # LPIPS
         pred_t = transforms.ToTensor()(pred_pil).unsqueeze(0).to(device)
         gt_t   = transforms.ToTensor()(gt_pil).unsqueeze(0).to(device)
         lpips_l.append(lpips_model(pred_t * 2 - 1, gt_t * 2 - 1).item())
 
-        # NIQE（無參考）
         try:
             niqe_l.append(niqe_metric(pred_t).item())
         except Exception:
             niqe_l.append(np.nan)
 
     if not psnr_l:
-        print(f"   ⚠️  {os.path.basename(pred_folder)}: 無法與 GT 配對，請確認檔名")
+        print(f"   ⚠️  無法與 GT 配對：{os.path.basename(pred_folder)}")
         return None
 
     print(f"   配對 {matched}/{len(img_list)} 張")
     return {
-        "PSNR":  np.mean(psnr_l),
-        "SSIM":  np.mean(ssim_l),
-        "MAE":   np.mean(mae_l),
-        "LPIPS": np.mean(lpips_l),
-        "NIQE":  np.nanmean(niqe_l),
+        "PSNR":  float(np.mean(psnr_l)),
+        "SSIM":  float(np.mean(ssim_l)),
+        "MAE":   float(np.mean(mae_l)),
+        "LPIPS": float(np.mean(lpips_l)),
+        "NIQE":  float(np.nanmean(niqe_l)),
     }
+
+
+def run_subset(result_root, gt_folder, suffix, device,
+               lpips_model, niqe_metric):
+    """
+    掃描 result_root 下所有名稱含 suffix（_Cap 或 _Syn）的子資料夾，
+    對 gt_folder 做評估，回傳 DataFrame[cite: 6]。
+    """
+    folders = sorted(
+        [f.path for f in os.scandir(result_root)
+         if f.is_dir() and suffix in f.name and "Epoch" in f.name],
+        key=lambda x: natural_key(os.path.basename(x))
+    )
+    if not folders:
+        print(f"   ⚠️  找不到任何 {suffix} 子資料夾")
+        return pd.DataFrame()
+
+    results = []
+    for folder in folders:
+        folder_name = os.path.basename(folder)
+        epoch_name  = folder_name.replace(suffix, "")
+        print(f"   ⏳ {folder_name}")
+
+        metrics = evaluate_folder(folder, gt_folder, device,
+                                  lpips_model, niqe_metric)
+        if metrics:
+            metrics["Epoch"] = epoch_name
+            results.append(metrics)
+            print(f"      PSNR={metrics['PSNR']:.4f}  "
+                  f"SSIM={metrics['SSIM']:.4f}  "
+                  f"LPIPS={metrics['LPIPS']:.4f}  "
+                  f"NIQE={metrics['NIQE']:.4f}")
+
+    if not results:
+        return pd.DataFrame()
+
+    cols = ['Epoch', 'PSNR', 'SSIM', 'MAE', 'LPIPS', 'NIQE']
+    df   = pd.DataFrame(results)[cols]
+
+    avg = {c: round(df[c].mean(), 4) if c != 'Epoch' else 'AVERAGE'
+           for c in cols}
+    df  = pd.concat([df, pd.DataFrame([avg])], ignore_index=True)
+    return df
 
 
 if __name__ == '__main__':
@@ -115,80 +156,67 @@ if __name__ == '__main__':
     device       = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     print("=" * 60)
-    print("🚀 VE-LOL 批次評估系統")
+    print("🚀 VE-LOL 批次評估系統（Cap / Syn 分離）")
     print("=" * 60)
 
-    # ── 全部用 input() ────────────────────────────────────────
     result_root = ask("👉 result_velol_XXX 資料夾路徑: ")
     if not os.path.exists(result_root):
         print(f"❌ 找不到路徑：{result_root}")
         exit(1)
 
-    # GT 資料夾（直接 Enter 使用預設路徑）
-    default_gt = os.path.join(project_root, "VE-LOL", "VE-LOL-L", "Test", "gt")
-    raw_gt = ask(f"👉 GT 資料夾路徑（直接 Enter 使用預設 VE-LOL-L/Test/gt）: ",
-                 allow_empty=True)
-    gt_folder = raw_gt if raw_gt else default_gt
+    velol_base   = os.path.join(project_root, "VE-LOL-L")
+    default_cap_gt = os.path.join(velol_base, "VE-LOL-L-Cap-Full",
+                                  "VE-LOL-L-Cap-Normal_test")
+    default_syn_gt = os.path.join(velol_base, "VE-LOL-L-Syn",
+                                  "VE-LOL-L-Syn-Normal_test")
 
-    if not os.path.exists(gt_folder):
-        print(f"❌ 找不到 GT 資料夾：{gt_folder}")
-        exit(1)
+    print(f"\n💡 預設 Cap GT: {default_cap_gt}")
+    print(f"💡 預設 Syn GT: {default_syn_gt}")
+
+    raw_cap = ask("👉 Cap GT 路徑（直接 Enter 使用預設）: ", allow_empty=True)
+    raw_syn = ask("👉 Syn GT 路徑（直接 Enter 使用預設）: ", allow_empty=True)
+    cap_gt  = raw_cap if raw_cap else default_cap_gt
+    syn_gt  = raw_syn if raw_syn else default_syn_gt
+
+    for label, path in [("Cap GT", cap_gt), ("Syn GT", syn_gt)]:
+        if not os.path.exists(path):
+            print(f"❌ 找不到 {label}：{path}")
+            exit(1)
 
     print(f"\n📂 result 根目錄 : {result_root}")
-    print(f"📂 GT 資料夾     : {gt_folder}")
+    print(f"📂 Cap GT        : {cap_gt}")
+    print(f"📂 Syn GT        : {syn_gt}")
 
-    # ── 載入評估模型 ─────────────────────────────────────────
     print("\n⏳ 載入 LPIPS / NIQE 模型...")
-    lpips_model = lpips.LPIPS(net='alex').to(device)
+    lpips_model = pip_model = lpips.LPIPS(net='alex').to(device)
     niqe_metric = pyiqa.create_metric('niqe', device=device)
 
-    # ── 掃描 Epoch 子資料夾 ───────────────────────────────────
-    epoch_folders = sorted(
-        [f.path for f in os.scandir(result_root)
-         if f.is_dir() and "Epoch" in f.name],
-        key=lambda x: natural_key(os.path.basename(x))
-    )
-
-    if not epoch_folders:
-        print(f"⚠️  在 {result_root} 找不到任何 Epoch 子資料夾")
-        exit(1)
-
-    print(f"\n🚀 開始評估，共 {len(epoch_folders)} 個 Epoch...")
-    print("-" * 60)
-
-    results_data = []
-    for folder in epoch_folders:
-        epoch_name = os.path.basename(folder)
-        print(f"⏳ {epoch_name}")
-
-        metrics = evaluate_epoch_folder(
-            folder, gt_folder, device, lpips_model, niqe_metric)
-
-        if metrics:
-            metrics["Epoch"] = epoch_name
-            results_data.append(metrics)
-            print(f"   ✅ PSNR={metrics['PSNR']:.4f}  SSIM={metrics['SSIM']:.4f}  "
-                  f"LPIPS={metrics['LPIPS']:.4f}  NIQE={metrics['NIQE']:.4f}")
-
-    if not results_data:
-        print("\n❌ 無任何評估數據")
-        exit(1)
-
-    # ── 報表 ─────────────────────────────────────────────────
-    df   = pd.DataFrame(results_data)
-    cols = ['Epoch', 'PSNR', 'SSIM', 'MAE', 'LPIPS', 'NIQE']
-    df   = df[cols]
-
-    # 加一行平均值
-    avg_row = {col: round(df[col].mean(), 4) if col != 'Epoch' else 'AVERAGE'
-               for col in cols}
-    df = pd.concat([df, pd.DataFrame([avg_row])], ignore_index=True)
-
     result_name = os.path.basename(result_root.rstrip(os.sep))
-    csv_path    = os.path.join(result_root, f"EVAL_REPORT_velol_{result_name}.csv")
-    df.to_csv(csv_path, index=False)
 
-    print("\n" + "=" * 60)
-    print(f"🏆 評估完成！CSV 儲存至: {csv_path}")
-    print("=" * 60)
-    print(df.to_string(index=False))
+    print(f"\n{'─'*60}")
+    print(f"📊 Cap（真實場景）評估")
+    print(f"{'─'*60}")
+    df_cap = run_subset(result_root, cap_gt, "_Cap",
+                        device, lpips_model, niqe_metric)
+    if not df_cap.empty:
+        csv_cap = os.path.join(result_root,
+                               f"EVAL_velol_Cap_{result_name}.csv")
+        df_cap.to_csv(csv_cap, index=False)
+        print(f"\n💾 Cap CSV → {csv_cap}")
+        print(df_cap.to_string(index=False))
+
+    print(f"\n{'─'*60}")
+    print(f"📊 Syn（合成場景）評估")
+    print(f"{'─'*60}")
+    df_syn = run_subset(result_root, syn_gt, "_Syn",
+                        device, lpips_model, niqe_metric)
+    if not df_syn.empty:
+        csv_syn = os.path.join(result_root,
+                               f"EVAL_velol_Syn_{result_name}.csv")
+        df_syn.to_csv(csv_syn, index=False)
+        print(f"\n💾 Syn CSV → {csv_syn}")
+        print(df_syn.to_string(index=False))
+
+    print(f"\n{'='*60}")
+    print(f"🏆 VE-LOL 評估完成！")
+    print(f"{'='*60}")
