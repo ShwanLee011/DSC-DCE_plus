@@ -1,10 +1,11 @@
 """
-eval_ablation.py (指定 Epoch 擷取版 - 雙模相容 LOLv1 & LOLv2)
+eval_ablation_lolv2.py
 ────────────────────────────────────────────────────────────────
 針對消融實驗進行「嚴格變因控制」的評估。
 統一擷取所有組別在同一個指定 Epoch（例如 Epoch 70）的表現進行對比。
 
-🚀 [升級] 智慧相容模式：同時支援 LOLv1 (原檔名配對) 與 LOLv2 (low->normal 配對)
+🚀 [升級] 雙引擎自動巡航：一次執行，自動完成 Real 與 Syn 雙資料集評估！
+🚀 [升級] 智慧相容模式：完美對齊 LOL-v2 各種刁鑽的 GT 檔名。
 ────────────────────────────────────────────────────────────────
 """
 
@@ -46,22 +47,22 @@ def count_params(model_type):
     return sum(p.numel() for p in net.parameters() if p.requires_grad)
 
 def find_gt_path(gt_folder, stem):
-    """ 智慧雙模配對：同時支援 LOLv1 與 LOLv2 的 GT 命名規則 """
+    """ 智慧三模配對術：強效破解 LOL-v2 各種刁鑽的 GT 檔名規範 """
     extensions = ['.png', '.jpg', '.jpeg']
-    
-    # 1. 優先嘗試直接配對 (LOLv1 模式)
     for ext in extensions:
         candidate = os.path.join(gt_folder, stem + ext)
-        if os.path.exists(candidate):
-            return candidate
+        if os.path.exists(candidate): return candidate
             
-    # 2. 若找不到，且檔名為 low 開頭，嘗試轉為 normal (LOLv2 模式)
     if stem.startswith('low'):
-        alt_stem = stem.replace('low', 'normal', 1)
+        pure_num_stem = stem.replace('low', '', 1)
         for ext in extensions:
-            candidate = os.path.join(gt_folder, alt_stem + ext)
-            if os.path.exists(candidate):
-                return candidate
+            candidate = os.path.join(gt_folder, pure_num_stem + ext)
+            if os.path.exists(candidate): return candidate
+
+        normal_stem = stem.replace('low', 'normal', 1)
+        for ext in extensions:
+            candidate = os.path.join(gt_folder, normal_stem + ext)
+            if os.path.exists(candidate): return candidate
                 
     return None
 
@@ -75,16 +76,16 @@ def evaluate_specific_epoch(pred_folder, gt_folder, device, lpips_model, niqe_me
     if not img_list: return None
 
     psnr_l, ssim_l, lpips_l, niqe_l, mae_l = [], [], [], [], []
+    matched = 0
     
     for img_path in img_list:
         name = os.path.basename(img_path)
         stem = os.path.splitext(name)[0]
 
-        # 使用智慧雙模配對尋找 GT
         gt_path = find_gt_path(gt_folder, stem)
-        if not gt_path: 
-            continue
+        if not gt_path: continue
 
+        matched += 1
         pred_pil = Image.open(img_path).convert('RGB')
         gt_pil   = Image.open(gt_path).convert('RGB')
 
@@ -114,7 +115,7 @@ def evaluate_specific_epoch(pred_folder, gt_folder, device, lpips_model, niqe_me
         return {
             "PSNR":  np.mean(psnr_l), "SSIM":  np.mean(ssim_l),
             "MAE":   np.mean(mae_l),  "LPIPS": np.mean(lpips_l),
-            "NIQE":  np.nanmean(niqe_l)
+            "NIQE":  np.nanmean(niqe_l), "Matched": matched
         }
 
 if __name__ == '__main__':
@@ -123,32 +124,37 @@ if __name__ == '__main__':
     device       = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     print("=" * 60)
-    print("🚀 Ablation Study 指定 Epoch 評估系統 (支援 LOLv1 & LOLv2)")
+    print("🚀 Ablation Study 雙引擎自動評估系統 (LOLv2 Real + Syn)")
     print("=" * 60)
 
-    # 1. 取得 GT 路徑
-    gt_folder = ask("👉 請輸入 Ground Truth 資料夾路徑 (LOLv1 或 LOLv2 皆可): ")
-    if not os.path.exists(gt_folder):
-        print(f"❌ 找不到 GT 資料夾: {gt_folder}")
-        exit(1)
+    # 1. 自動帶入 LOLv2 雙測試集 GT 路徑
+    datasets_gt = {
+        "Real": os.path.join(project_root, "LOLv2", "Real_captured", "Test", "Normal"),
+        "Syn":  os.path.join(project_root, "LOLv2", "Synthetic", "Test", "Normal")
+    }
+
+    print("\n💡 系統將自動抓取預設的 Real 與 Syn GT 路徑進行評估！")
+    raw_real = ask(f"👉 Real GT 路徑 (直接 Enter 使用預設): ", allow_empty=True)
+    datasets_gt["Real"] = raw_real if raw_real else datasets_gt["Real"]
+    
+    raw_syn = ask(f"👉 Syn GT 路徑 (直接 Enter 使用預設): ", allow_empty=True)
+    datasets_gt["Syn"] = raw_syn if raw_syn else datasets_gt["Syn"]
 
     # 2. 取得使用者指定的 Epoch
     target_epoch = ask("👉 請問要統一評估哪一個 Epoch? (例如輸入 'Epoch70' 或 '70'): ")
     if not target_epoch.lower().startswith('epoch'):
         target_epoch = 'Epoch' + target_epoch
 
-    # ── 🎯 硬派 Config 清單 ──────────────────────────────
-    # 請根據你實際跑出來的資料夾路徑進行修改
-    # (如果這次跑的是 LOLv1，就把路徑換成 LOLv1 輸出的 result 資料夾)
-    ablation_configs = [
-        ('A', os.path.join(project_root, "result_ablation_LOLv2_20260602_151245_A_noHE")),
-        ('B', os.path.join(project_root, "result_ablation_LOLv2_20260602_160039_B_noHE")),
-        ('C', os.path.join(project_root, "result_ablation_LOLv2_20260602_164918_C_noHE")),
-        ('D', os.path.join(project_root, "result_ablation_LOLv2_20260602_202202_D_HE")),
-        ('E', os.path.join(project_root, "result_ablation_LOLv2_20260602_210231_E_HE")),
+    # ── 🎯 消融組訓練時間戳記清單 ──────────────────────────────
+    snapshots = [
+        ('A', '20260602_151245_A_noHE'),
+        ('B', '20260602_160039_B_noHE'),
+        ('C', '20260602_164918_C_noHE'),
+        ('D', '20260602_202202_D_HE'),
+        ('E', '20260602_210231_E_HE'),
     ]
 
-    print("\n⏳ 載入 LPIPS / NIQE 模型組件...")
+    print("\n⏳ 載入 LPIPS / NIQE 模型組件 (只載入一次，節省時間)...")
     lpips_model = lpips.LPIPS(net='alex').to(device)
     niqe_metric = pyiqa.create_metric('niqe', device=device)
 
@@ -157,68 +163,66 @@ if __name__ == '__main__':
         'C': 'Hybrid',    'D': 'Pure Conv', 'E': 'Hybrid (Ours)'
     }
 
-    results_data = []
+    # ── 雙資料集外層迴圈 ──────────────────────────────────────
+    for ds_name, gt_folder in datasets_gt.items():
+        print("\n" + "=" * 60)
+        print(f"🚀 開始評估【{ds_name}】資料集 | 目標: {target_epoch}")
+        print("=" * 60)
 
-    print("\n" + "=" * 60)
-    print(f"🚀 引擎啟動，開始對準目標: {target_epoch} ...")
-    print("=" * 60)
-
-    for group, folder in ablation_configs:
-        if not folder or not os.path.exists(folder):
-            print(f"⚠️  組別 {group} 設定為空或路徑不存在，跳過不處理。")
+        if not os.path.exists(gt_folder):
+            print(f"❌ 找不到 {ds_name} 的 GT 資料夾: {gt_folder}，已跳過。")
             continue
 
-        print(f"⏳ 正在尋找組別 {group} 的 {target_epoch} ...")
-        
-        he_flag = "Yes" if "HE" in os.path.basename(folder) and "noHE" not in os.path.basename(folder) else "No"
-        
-        target_folder = None
-        for f in os.scandir(folder):
-            if f.is_dir() and f.name.lower() == target_epoch.lower():
-                target_folder = f.path
-                break
+        results_data = []
 
-        if not target_folder:
-            print(f"   ❌ 找不到 {target_epoch} 於 {os.path.basename(folder)}")
-            n_params = count_params(group)
-            results_data.append({
-                "Group":  group, "Model": model_labels[group], "L_HE": he_flag, "Params": f"{n_params:,}", "Target_Epoch": target_epoch,
-                "PSNR": "N/A", "SSIM": "N/A", "MAE": "N/A", "LPIPS": "N/A", "NIQE": "N/A"
-            })
-            continue
+        for group, snap_id in snapshots:
+            folder = os.path.join(project_root, f"result_ablation_LOLv2_{ds_name}_{snap_id}")
+            
+            if not os.path.exists(folder):
+                print(f"⚠️ 找不到組別 {group} 的結果路徑，跳過。")
+                continue
 
-        metrics = evaluate_specific_epoch(target_folder, gt_folder, device, lpips_model, niqe_metric)
+            he_flag = "Yes" if "HE" in snap_id and "noHE" not in snap_id else "No"
+            
+            target_folder = None
+            for f in os.scandir(folder):
+                if f.is_dir() and f.name.lower() == target_epoch.lower():
+                    target_folder = f.path
+                    break
 
-        if metrics:
-            n_params = count_params(group)
-            results_data.append({
-                "Group":        group,
-                "Model":        model_labels[group],
-                "L_HE":         he_flag,
-                "Params":       f"{n_params:,}",
-                "Target_Epoch": target_epoch,
-                "PSNR":         round(metrics["PSNR"], 4),
-                "SSIM":         round(metrics["SSIM"], 4),
-                "MAE":          round(metrics["MAE"], 4),
-                "LPIPS":        round(metrics["LPIPS"], 4),
-                "NIQE":         round(metrics["NIQE"], 4),
-            })
-            print(f"   ✅ [組別 {group}] {target_epoch} | PSNR={metrics['PSNR']:.4f}  SSIM={metrics['SSIM']:.4f}")
+            if not target_folder:
+                print(f"   ❌ 找不到 {target_epoch} 於組別 {group}")
+                n_params = count_params(group)
+                results_data.append({
+                    "Group": group, "Model": model_labels[group], "L_HE": he_flag, "Params": f"{n_params:,}",
+                    "Target_Epoch": target_epoch, "PSNR": "N/A", "SSIM": "N/A", "MAE": "N/A", "LPIPS": "N/A", "NIQE": "N/A"
+                })
+                continue
 
-    if not results_data:
-        print("\n❌ 錯誤：未成功評估任何組別的數據")
-        exit(1)
+            metrics = evaluate_specific_epoch(target_folder, gt_folder, device, lpips_model, niqe_metric)
 
-    df = pd.DataFrame(results_data)
-    cols = ['Group', 'Model', 'L_HE', 'Params', 'Target_Epoch', 'PSNR', 'SSIM', 'MAE', 'LPIPS', 'NIQE']
-    df = df[cols]
+            if metrics:
+                n_params = count_params(group)
+                results_data.append({
+                    "Group":        group,
+                    "Model":        model_labels[group],
+                    "L_HE":         he_flag,
+                    "Params":       f"{n_params:,}",
+                    "Target_Epoch": target_epoch,
+                    "PSNR":         round(metrics["PSNR"], 4),
+                    "SSIM":         round(metrics["SSIM"], 4),
+                    "MAE":          round(metrics["MAE"], 4),
+                    "LPIPS":        round(metrics["LPIPS"], 4),
+                    "NIQE":         round(metrics["NIQE"], 4),
+                })
+                print(f"   ✅ [組別 {group}] PSNR={metrics['PSNR']:.4f} (已配對 {metrics['Matched']} 張)")
 
-    # 取得資料集名稱標籤 (依據 GT 路徑自動判斷)
-    dataset_tag = "LOLv2" if "LOL-v2" in gt_folder else "LOLv1"
-    csv_path = os.path.join(project_root, f"ABLATION_SUMMARY_{dataset_tag}_{target_epoch}.csv")
-    df.to_csv(csv_path, index=False)
+        if results_data:
+            df = pd.DataFrame(results_data)
+            cols = ['Group', 'Model', 'L_HE', 'Params', 'Target_Epoch', 'PSNR', 'SSIM', 'MAE', 'LPIPS', 'NIQE']
+            df = df[cols]
 
-    print("\n" + "=" * 80)
-    print(f"🏆 【固定 Epoch 評估完成】數據總表已存入: {csv_path}")
-    print("=" * 80)
-    print(df.to_string(index=False))
+            csv_path = os.path.join(project_root, "data", "Anlation_Eval", f"ABLATION_SUMMARY_LOLv2_{ds_name}_{target_epoch}.csv")
+            df.to_csv(csv_path, index=False)
+            print(f"\n🏆 【{ds_name} 評估完成】總表已存入: {csv_path}")
+            print(df.to_string(index=False))
