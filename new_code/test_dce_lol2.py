@@ -3,8 +3,8 @@ test_dce_lol2.py
 ────────────────────────────────────────────────────────────────
 Baseline 模型 (Zero-DCE & Zero-DCE++) 專屬推論腳本 - LOLv2 專用版。
 
-🚀 [差異] 測試集指向 LOL-v2 (Real_captured/Test/Low)。
-🚀 [差異] 輸出資料夾加上 _LOLv2 標籤，完美隔離。
+🚀 [升級] 雙引擎自動巡航：自動依序跑完 Real_captured 與 Synthetic 兩個子集！
+🚀 [差異] 輸出資料夾加上 _LOLv2_Real 與 _LOLv2_Syn 標籤，完美隔離。
 ────────────────────────────────────────────────────────────────
 """
 
@@ -25,7 +25,7 @@ def load_model_dynamically(model_py_path):
     return ext_model
 
 @torch.no_grad()
-def run_baseline_inference_lol2(baseline_name, project_root, test_dir, device):
+def run_baseline_inference_lol2(baseline_name, project_root, test_dir, dataset_name, device):
     baseline_dir = os.path.join(project_root, baseline_name)
     model_py_path = os.path.join(baseline_dir, "model.py")
     weights_path = os.path.join(baseline_dir, "Epoch99.pth")
@@ -34,9 +34,9 @@ def run_baseline_inference_lol2(baseline_name, project_root, test_dir, device):
         print(f"⚠️ 跳過 {baseline_name}：找不到 model.py 或 Epoch99.pth")
         return
 
-    print(f"\n{'='*50}")
-    print(f"🚀 啟動 Baseline 推論 (LOLv2): {baseline_name}")
-    print(f"{'='*50}")
+    print(f"\n{'─'*50}")
+    print(f"⚡ 啟動 Baseline 推論: {baseline_name} ({dataset_name})")
+    print(f"{'─'*50}")
 
     ext_model = load_model_dynamically(model_py_path)
     
@@ -58,15 +58,15 @@ def run_baseline_inference_lol2(baseline_name, project_root, test_dir, device):
     net.eval()
     print(f"✅ 成功載入 {baseline_name} 權重 (Epoch99)")
 
-    # 🎯 輸出資料夾加上 _LOLv2 標籤
-    output_dir = os.path.join(project_root, f"result_baseline_{baseline_name}_LOLv2", "Epoch99")
+    # 🎯 輸出資料夾加上 _LOLv2_Real 或 _LOLv2_Syn 標籤
+    output_dir = os.path.join(project_root, f"result_baseline_{baseline_name}_LOLv2_{dataset_name}", "Epoch99")
     os.makedirs(output_dir, exist_ok=True)
 
     img_list = sorted(glob.glob(os.path.join(test_dir, "*.*")))
     img_list = [f for f in img_list if f.lower().endswith(('.png', '.jpg', '.jpeg'))]
 
     if not img_list:
-        print(f"❌ 找不到測試圖片，請確認 LOLv2 路徑: {test_dir}")
+        print(f"❌ 找不到測試圖片，請確認路徑: {test_dir}")
         return
 
     print(f"   開始處理 {len(img_list)} 張圖片...")
@@ -91,9 +91,29 @@ def run_baseline_inference_lol2(baseline_name, project_root, test_dir, device):
         out_name = os.path.splitext(img_name)[0] + '.png'
         torchvision.utils.save_image(enhanced, os.path.join(output_dir, out_name))
         
-    print(f"🎉 {baseline_name} 推論完成！結果已存入: {output_dir}")
+    print(f"🎉 {baseline_name} ({dataset_name}) 推論完成！結果已存入: {output_dir}")
 
 if __name__ == '__main__':
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(script_dir)
-    device = torch.device('cuda' if torch.cuda.is_available
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f"🔥 Device: {device}")
+    
+    # 💡 LOLv2 雙測試集路徑 (Real & Syn)
+    test_datasets = {
+        "Real": os.path.join(project_root, "LOLv2", "Real_captured", "Test", "Low"),
+        "Syn":  os.path.join(project_root, "LOLv2", "Synthetic", "Test", "Low")
+    }
+
+    for ds_name, test_dir in test_datasets.items():
+        print(f"\n" + "="*60)
+        print(f"🚀 開始進行【{ds_name}】測試集推論")
+        print(f"📂 路徑: {test_dir}")
+        print("="*60)
+        
+        if not os.path.exists(test_dir):
+            print(f"❌ 找不到 {ds_name} 路徑，跳過。")
+            continue
+
+        run_baseline_inference_lol2("DCE", project_root, test_dir, ds_name, device)
+        run_baseline_inference_lol2("DCE2plus", project_root, test_dir, ds_name, device)

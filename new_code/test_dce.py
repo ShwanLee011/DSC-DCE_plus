@@ -89,10 +89,7 @@ def run_baseline_inference(baseline_name, project_root, test_dir, device):
         
         # 🎯 智慧輸出攔截：自動適應 DCE (回傳3個) 與 DCE++ (回傳2個)
         if isinstance(outputs, (list, tuple)):
-            if len(outputs) == 3:
-                enhanced = outputs[1]  # 原版 DCE 取中間的最終成品
-            else:
-                enhanced = outputs[0]  # DCE++ 取第一個成品
+            enhanced = outputs[0]  # 不論 DCE / DCE++，index 0 都是增強圖
         else:
             enhanced = outputs
             

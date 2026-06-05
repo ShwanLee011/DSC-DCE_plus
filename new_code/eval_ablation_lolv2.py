@@ -222,7 +222,9 @@ if __name__ == '__main__':
             cols = ['Group', 'Model', 'L_HE', 'Params', 'Target_Epoch', 'PSNR', 'SSIM', 'MAE', 'LPIPS', 'NIQE']
             df = df[cols]
 
-            csv_path = os.path.join(project_root, "data", "Anlation_Eval", f"ABLATION_SUMMARY_LOLv2_{ds_name}_{target_epoch}.csv")
+            csv_dir  = os.path.join(project_root, "data", "Ablation_Eval")
+            os.makedirs(csv_dir, exist_ok=True)
+            csv_path = os.path.join(csv_dir, f"ABLATION_SUMMARY_LOLv2_{ds_name}_{target_epoch}.csv")
             df.to_csv(csv_path, index=False)
             print(f"\n🏆 【{ds_name} 評估完成】總表已存入: {csv_path}")
             print(df.to_string(index=False))
