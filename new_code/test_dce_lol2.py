@@ -80,10 +80,7 @@ def run_baseline_inference_lol2(baseline_name, project_root, test_dir, dataset_n
         outputs = net(t)
         
         if isinstance(outputs, (list, tuple)):
-            if len(outputs) == 3:
-                enhanced = outputs[1]
-            else:
-                enhanced = outputs[0]
+            enhanced = outputs[0]  # 不論 DCE / DCE++，index 0 都是增強圖
         else:
             enhanced = outputs
             
