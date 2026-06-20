@@ -39,7 +39,7 @@ import urllib.request
 
 
 # ── 偵測器設定 ─────────────────────────────────────────────────
-CONF_THRESHOLD = 0.5    # 信心度門檻，低於此值的偵測結果捨棄
+CONF_THRESHOLD = 0.7    # 信心度門檻，低於此值的偵測結果捨棄
 MODEL_DIR      = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "face_detector")
 PROTOTXT_PATH  = os.path.join(MODEL_DIR, "deploy.prototxt")
@@ -155,8 +155,8 @@ def run(original_dir, enhanced_dir, output_root,
     print(f"📂 共 {len(orig_files)} 張圖片")
 
     if save_vis:
-        vis_orig_dir = os.path.join(output_root, "vis_original")
-        vis_enh_dir  = os.path.join(output_root, "vis_enhanced")
+        vis_orig_dir = os.path.join(output_root, "vis_original", f"CONF_{CONF_THRESHOLD}_full")
+        vis_enh_dir  = os.path.join(output_root, "vis_enhanced", f"CONF_{CONF_THRESHOLD}_full")
         os.makedirs(vis_orig_dir, exist_ok=True)
         os.makedirs(vis_enh_dir,  exist_ok=True)
 
@@ -242,7 +242,7 @@ def run(original_dir, enhanced_dir, output_root,
 
     # 存 CSV
     os.makedirs(output_root, exist_ok=True)
-    csv_path = os.path.join(output_root, "DETECTION_REPORT.csv")
+    csv_path = os.path.join(output_root, f"CONF_Full__{CONF_THRESHOLD}.csv")
     df.to_csv(csv_path, index=False)
 
     # 存摘要
@@ -257,7 +257,7 @@ def run(original_dir, enhanced_dir, output_root,
         "same_imgs":       same,
         "decreased_imgs":  decreased,
     }
-    summary_path = os.path.join(output_root, "DETECTION_SUMMARY.csv")
+    summary_path = os.path.join(output_root, f"DETECTION_Full_{CONF_THRESHOLD}.csv")
     pd.DataFrame([summary]).to_csv(summary_path, index=False)
 
     print(f"💾 詳細報表 → {csv_path}")
@@ -275,25 +275,21 @@ if __name__ == '__main__':
     # 🎯 設定路徑
     # ════════════════════════════════════════════════════════
     # 原始低光圖（DarkFace/image/，注意無 s）
-    original_dir = os.path.join(project_root, "DarkFace", "image")
+    #original_dir = os.path.join(project_root, "DarkFace", "image")
+    original_dir = os.path.join(project_root, "Myphoto")
+
 
     # 增強後的圖（test_darkface.py 的輸出，選最佳 Epoch）
     # 修改成你實際的路徑
-    enhanced_dir = os.path.join(
-        project_root, "DarkFace",
-        "result_darkface_20260531_113624_7L_HE2.5",
-        "Epoch105"   # ← 填你的最佳 Epoch
-    )
-
+    enhanced_dir = os.path.join(project_root, "DarkFace","result_darkface_ablation_20260602_210231_E_HE","Epoch105")   # ← 填你的最佳 Epoch
+    #enhanced_dir = os.path.join(project_root, "result_myphoto_20260602_210231_E_HE")
     # 視覺化和報表的輸出資料夾
-    output_root = os.path.join(
-        project_root, "DarkFace",
-        "detection_result_Epoch105"
-    )
+    output_root = os.path.join(project_root, "Myphoto","detection_result_Epoch105", f"CONF_{CONF_THRESHOLD}_full")
+    #output_root = os.path.join(project_root, "result_myphoto_20260602_210231_E_HE")
     # ════════════════════════════════════════════════════════
 
     # max_images=200 先跑 200 張確認結果，全跑改成 None
-    MAX_IMAGES = 200
+    MAX_IMAGES = None
     SAVE_VIS   = True   # True = 存 bounding box 視覺化圖，論文截圖用
 
     print(f"🔥 DarkFace 人臉偵測比較")
