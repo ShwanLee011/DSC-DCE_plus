@@ -144,7 +144,8 @@ if __name__ == '__main__':
         # 🎯 鎖定對手對應資料集的結果資料夾
         baselines = {
             "Zero-DCE": os.path.join(project_root, f"result_baseline_DCE_LOLv2_{ds_name}", "Epoch99"),
-            "Zero-DCE++": os.path.join(project_root, f"result_baseline_DCE2plus_LOLv2_{ds_name}", "Epoch99")
+            "Zero-DCE++": os.path.join(project_root, f"result_baseline_DCE2plus_LOLv2_{ds_name}", "Epoch99"),
+            "SCI": os.path.join(project_root, f"result_SCI_LOLv2_{ds_name}", "Epoch99")
         }
 
         results_data = []

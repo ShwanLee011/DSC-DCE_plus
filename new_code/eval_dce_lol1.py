@@ -1,7 +1,7 @@
 """
 eval_dce_lol1.py
 ────────────────────────────────────────────────────────────────
-Baseline 模型 (Zero-DCE / Zero-DCE++) 專屬評估腳本 - LOLv1 專用版。
+Baseline 模型 (Zero-DCE / Zero-DCE++/SCI) 專屬評估腳本 - LOLv1 專用版。
 
 🚀 [差異] 自動抓取 result_baseline_XXX_LOLv1 資料夾。
 🚀 [差異] 預設 GT 路徑切換為 LOLv1 的 high 資料夾。
@@ -100,7 +100,7 @@ if __name__ == '__main__':
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     print("=" * 60)
-    print("🚀 Baseline (Zero-DCE / DCE++) 全自動評分系統 (LOLv1 專用版)")
+    print("🚀 Baseline (Zero-DCE / DCE++/SCI) 全自動評分系統 (LOLv1 專用版)")
     print("=" * 60)
 
     # 💡 請根據你的實際資料夾結構修改 LOLv1 的 high(GT) 圖片路徑
@@ -117,7 +117,8 @@ if __name__ == '__main__':
     # 🎯 鎖定對手 LOLv1 的結果資料夾
     baselines = {
         "Zero-DCE": os.path.join(project_root, "result_baseline_DCE_LOLv1", "Epoch99"),
-        "Zero-DCE++": os.path.join(project_root, "result_baseline_DCE2plus_LOLv1", "Epoch99")
+        "Zero-DCE++": os.path.join(project_root, "result_baseline_DCE2plus_LOLv1", "Epoch99"),
+        "SCI": os.path.join(project_root, "result_SCI_LOL1", "Epoch99")
     }
 
     print("\n⏳ 載入 LPIPS / NIQE 模型組件...")
