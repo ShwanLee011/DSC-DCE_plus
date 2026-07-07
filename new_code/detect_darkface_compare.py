@@ -249,11 +249,11 @@ if __name__ == '__main__':
     cols = ['Method', 'Train', 'Params', 'Total_Faces', 'Avg_Faces', 'Gain_vs_Orig']
     df_summary = df_summary[cols]
 
-    csv_summary = os.path.join(output_root, "DETECTION_COMPARE.csv")
+    csv_summary = os.path.join(output_root, "DETECTION_COMPARE_Opencv.csv")
     df_summary.to_csv(csv_summary, index=False)
 
     df_full = pd.DataFrame(all_per_image)
-    csv_full = os.path.join(output_root, "DETECTION_COMPARE_FULL.csv")
+    csv_full = os.path.join(output_root, "DETECTION_COMPARE_FULL_Opencv.csv")
     df_full.to_csv(csv_full, index=False)
 
     print(f"\n{'='*57}")

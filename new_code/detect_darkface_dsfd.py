@@ -58,6 +58,7 @@ import numpy as np
 import pandas as pd
 import cv2
 import torch
+import torch.hub
 
 script_dir   = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(script_dir)
@@ -72,8 +73,10 @@ DETECTOR_NAME       = "DSFDDetector"
                                         # 兩者都是同套件、同 API，換這一行即可
 CONF_THRESHOLD      = 0.5   # 信心度門檻（跟你原本 OpenCV 版一致，方便橫向比較）
 NMS_IOU_THRESHOLD   = 0.3   # NMS IoU 門檻（套件建議預設值）
-MAX_RESOLUTION      = 1080  # 長邊超過此值會自動等比例縮放再推論，
+MAX_RESOLUTION      = 900   # 長邊超過此值會自動等比例縮放再推論，
                              # 避免小顯卡（如 4GB VRAM）OOM。
+                             # 原本設 1080 疑似導致長時間運行後 VRAM 累積爆掉，
+                             # 先調保守一點；穩定後可再往上調回 1080 測試。
                              # 設成 None 則以原始解析度推論（更準但更吃資源）
 
 # ── 權重下載重試設定（NTNU 伺服器偶爾會 502/連線逾時）───────────
@@ -83,6 +86,14 @@ RETRY_DELAY_SEC       = 15  # 每次重試間隔秒數
 # hukkelas/DSFD-Pytorch-Inference 內建的 NTNU API 權重連結目前常回 502。
 # 先改用 Hugging Face 上的同名 DSFD 權重鏡像；若你已手動下載，也可以設定：
 #   set DSFD_WEIGHTS_PATH=D:\path\to\WIDERFace_DSFD_RES152.pth
+#
+# ⚠️ 可重現性提醒：這是第三方（非 hukkelas / 非原作者 Tencent）重新上傳的鏡像，
+#    檔名與大小應與官方一致，但論文寫作時建議：
+#    (1) 先用下面這條路徑跑通流程、驗證數字合理
+#    (2) 有空時改用官方 Google Drive 連結下載一次「官方版本」，
+#        改用 DSFD_WEIGHTS_PATH 指向它，重新產生正式要放進論文的數字，
+#        並在方法章節註明原始 NTNU 主機不穩定、改用官方原始權重檔重新驗證
+#    這樣審查時如果被問「這權重是不是你自己改過的」，你有明確交代。
 DSFD_WEIGHTS_URL = (
     "https://huggingface.co/wzkang/FaceDetection-DSFD/resolve/main/"
     "WIDERFace_DSFD_RES152.pth"
@@ -137,9 +148,22 @@ def build_dsfd_detector(device):
                 )
 
             dsfd_detect.load_state_dict_from_url = load_local_dsfd_weights
+            # 保險：無論 dsfd/detect.py 內部是用
+            # `torch.hub.load_state_dict_from_url(...)` 直接呼叫，
+            # 還是用 `from torch.hub import load_state_dict_from_url`
+            # 匯入後直接呼叫，這裡兩種攔截方式都覆蓋到。
+            # ⚠️ 只在 DETECTOR_NAME == "DSFDDetector" 時才生效，
+            #    不會影響之後若切到 RetinaNetResNet50 的權重下載。
+            torch.hub.load_state_dict_from_url = (
+                lambda url, **kw: load_local_dsfd_weights(url, **kw)
+            )
         else:
             dsfd_detect.model_url = DSFD_WEIGHTS_URL
             print(f"📦 DSFD 權重來源：{DSFD_WEIGHTS_URL}")
+            _original_load_url = torch.hub.load_state_dict_from_url
+            torch.hub.load_state_dict_from_url = (
+                lambda url, **kw: _original_load_url(DSFD_WEIGHTS_URL, **kw)
+            )
 
     print(f"⏳ 建立 {DETECTOR_NAME} 偵測器（信心度門檻={CONF_THRESHOLD}, "
           f"NMS IoU={NMS_IOU_THRESHOLD}, 裝置={device}）...")
@@ -185,7 +209,7 @@ def detect_faces_dsfd(detector, img_bgr):
     對單張圖做 DSFD 偵測。
     回傳 [(x1, y1, x2, y2, confidence), ...]
     """
-    img_rgb = img_bgr[:, :, ::-1]   # OpenCV BGR -> DSFD 需要的 RGB
+    img_rgb = img_bgr[:, :, ::-1].copy()  # OpenCV BGR -> DSFD 需要的 RGB
     dets = detector.detect(img_rgb)
     if hasattr(dets, "cpu"):        # 有些版本回傳 torch tensor
         dets = dets.cpu().numpy()
@@ -193,8 +217,42 @@ def detect_faces_dsfd(detector, img_bgr):
     return [tuple(d) for d in dets]
 
 
-def count_faces_in_folder(detector, folder_path, label, limit=None):
-    """計算資料夾內所有圖片偵測到的人臉總數與平均信心度"""
+def get_checkpoint_path(output_root, label):
+    """每個方法一份獨立的 checkpoint 檔，記錄已處理過的圖片"""
+    safe_label = re.sub(r'[^A-Za-z0-9_.+-]', '_', label)
+    return os.path.join(output_root, f"_checkpoint_{safe_label}.csv")
+
+
+def load_checkpoint(ckpt_path):
+    """讀取既有 checkpoint，回傳 {filename: n_faces}、{filename: conf_sum}"""
+    if not os.path.exists(ckpt_path):
+        return {}, {}
+    df = pd.read_csv(ckpt_path)
+    n_faces_map = dict(zip(df['filename'], df['n_faces']))
+    conf_sum_map = dict(zip(df['filename'], df['conf_sum']))
+    return n_faces_map, conf_sum_map
+
+
+def append_checkpoint(ckpt_path, rows):
+    """把新完成的幾張圖片結果附加寫入 checkpoint（不覆蓋舊資料）"""
+    if not rows:
+        return
+    df_new = pd.DataFrame(rows, columns=['filename', 'n_faces', 'conf_sum'])
+    write_header = not os.path.exists(ckpt_path)
+    df_new.to_csv(ckpt_path, mode='a', header=write_header, index=False)
+
+
+def count_faces_in_folder(detector, folder_path, label, output_root, limit=None):
+    """
+    計算資料夾內所有圖片偵測到的人臉總數與平均信心度。
+
+    - 支援斷點續跑：中途崩潰後重新執行，會自動跳過已處理過的圖片
+      （checkpoint 存在 output_root/_checkpoint_<label>.csv）。
+    - 單張圖片推論失敗（例如偶發 CUDA OOM）不會讓整批中斷，
+      會記錄警告、清一次 VRAM 快取後繼續下一張。
+    - 每處理 50 張會主動呼叫 torch.cuda.empty_cache()，
+      緩解 DSFD 套件已知的重複單張推論記憶體緩慢累積問題。
+    """
     exts = ('.jpg', '.jpeg', '.png')
     files = sorted(
         [f for f in glob.glob(os.path.join(folder_path, "*.*"))
@@ -210,30 +268,69 @@ def count_faces_in_folder(detector, folder_path, label, limit=None):
         files = files[:limit]
         print(f"   🔎 快速測試模式：只評估前 {len(files)} 張")
 
-    total_faces     = 0
-    per_image       = {}
-    all_confidences = []
+    ckpt_path = get_checkpoint_path(output_root, label)
+    n_faces_map, conf_sum_map = load_checkpoint(ckpt_path)
+    if n_faces_map:
+        print(f"   ♻️  偵測到既有 checkpoint，已完成 {len(n_faces_map)} 張，將跳過")
+
+    per_image        = dict(n_faces_map)
+    total_faces       = int(sum(n_faces_map.values())) if n_faces_map else 0
+    total_conf_sum    = float(sum(conf_sum_map.values())) if conf_sum_map else 0.0
+    total_conf_count  = int(sum(n_faces_map.values())) if n_faces_map else 0
+    failed_files      = []
+    pending_ckpt_rows = []
 
     for idx, fpath in enumerate(files):
         fname = os.path.basename(fpath)
+
+        if fname in per_image:
+            continue   # 已經在 checkpoint 裡處理過，跳過
+
         img = cv2.imread(fpath)
         if img is None:
+            print(f"\n   ⚠️  圖片讀取失敗，略過：{fname}")
             continue
 
-        faces = detect_faces_dsfd(detector, img)
+        try:
+            faces = detect_faces_dsfd(detector, img)
+        except Exception as e:
+            print(f"\n   ⚠️  [{label}] {fname} 推論失敗（{type(e).__name__}: {e}），"
+                  f"清一次 VRAM 快取後略過此張")
+            failed_files.append(fname)
+            torch.cuda.empty_cache()
+            continue
+
         n = len(faces)
+        conf_sum = float(sum(f[4] for f in faces))
+
         total_faces += n
+        total_conf_sum += conf_sum
+        total_conf_count += n
         per_image[fname] = n
-        all_confidences.extend([float(f[4]) for f in faces])
+        pending_ckpt_rows.append((fname, n, conf_sum))
+
+        if (idx + 1) % 50 == 0:
+            torch.cuda.empty_cache()
+            append_checkpoint(ckpt_path, pending_ckpt_rows)
+            pending_ckpt_rows = []
 
         if (idx + 1) % 200 == 0 or (idx + 1) == len(files):
-            avg_conf_sofar = np.mean(all_confidences) if all_confidences else 0.0
+            avg_conf_sofar = (total_conf_sum / total_conf_count) if total_conf_count else 0.0
             print(f"   [{label}] {idx+1}/{len(files)}  "
                   f"累計偵測={total_faces}  平均信心度={avg_conf_sofar:.3f}", end='\r')
 
-    avg_conf = float(np.mean(all_confidences)) if all_confidences else 0.0
+    append_checkpoint(ckpt_path, pending_ckpt_rows)   # 收尾，寫入剩餘還沒存的
+
+    if failed_files:
+        print(f"\n   ⚠️  [{label}] 共有 {len(failed_files)} 張圖片推論失敗，"
+              f"已略過（不計入統計）：{failed_files[:10]}"
+              f"{' ...' if len(failed_files) > 10 else ''}")
+
+    avg_conf = (total_conf_sum / total_conf_count) if total_conf_count else 0.0
+    n_done = len(per_image)
     print(f"\n   [{label}] 總偵測數={total_faces}  "
-          f"平均={total_faces/len(files):.4f}/張  平均信心度={avg_conf:.4f}")
+          f"平均={total_faces/n_done:.4f}/張  平均信心度={avg_conf:.4f}"
+          f"（共處理 {n_done}/{len(files)} 張）")
     return total_faces, per_image, avg_conf
 
 
@@ -309,7 +406,7 @@ if __name__ == '__main__':
     print(f"📂 原始低光圖（baseline）")
     print(f"{'='*57}")
     orig_total, orig_per, orig_conf = count_faces_in_folder(
-        detector, original_dir, "Original", limit=args.limit)
+        detector, original_dir, "Original", output_root, limit=args.limit)
 
     n_imgs = len(orig_per) if orig_per else 6000
 
@@ -346,7 +443,7 @@ if __name__ == '__main__':
 
         print(f"   📂 增強圖路徑：{enh_dir}")
         total, per, avg_conf = count_faces_in_folder(
-            detector, enh_dir, m['name'], limit=args.limit)
+            detector, enh_dir, m['name'], output_root, limit=args.limit)
 
         if total is None:
             continue
@@ -372,14 +469,11 @@ if __name__ == '__main__':
             'Avg_Faces', 'Avg_Confidence', 'Gain_vs_Orig']
     df_summary = df_summary[cols]
 
-    output_suffix = f"_LIMIT{args.limit}" if args.limit is not None else ""
-    csv_summary = os.path.join(
-        output_root, f"DETECTION_COMPARE_DSFD{output_suffix}.csv")
+    csv_summary = os.path.join(output_root, "DETECTION_COMPARE_DSFD.csv")
     df_summary.to_csv(csv_summary, index=False)
 
     df_full = pd.DataFrame(all_per_image)
-    csv_full = os.path.join(
-        output_root, f"DETECTION_COMPARE_DSFD_FULL{output_suffix}.csv")
+    csv_full = os.path.join(output_root, "DETECTION_COMPARE_DSFD_FULL.csv")
     df_full.to_csv(csv_full, index=False)
 
     print(f"\n{'='*57}")
