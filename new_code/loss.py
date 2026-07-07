@@ -83,8 +83,8 @@ class L_HE(nn.Module):
         target = (torch.ones_like(hist_prob) / self.bins).to(x.device)
         return F.kl_div(torch.log(hist_prob + 1e-6), target, reduction='batchmean')
 
-class L_Fidelity(nn.Module):
+'''class L_Fidelity(nn.Module):
     def __init__(self): super(L_Fidelity, self).__init__()
     def forward(self, img1, img2):
         # 計算兩張圖的 MSE，強迫 img1 (輸出) 接近 img2 (輸入)
-        return torch.mean(torch.pow(img1 - img2, 2))
+        return torch.mean(torch.pow(img1 - img2, 2))'''
