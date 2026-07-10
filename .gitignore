@@ -19,6 +19,7 @@
 *.winmd
 
 # 忽略資料集圖片
+# 忽略舊版的code(這個資料夾廢棄)
 data/
 results/
 snapshots/
@@ -28,6 +29,8 @@ archive/
 SICE/
 Dataset_Part1 /
 Zero-DCE_extension-main/
+code/
+
 # 忽略 Log 和暫存檔
 runs/
 __pycache__/
