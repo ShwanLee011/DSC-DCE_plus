@@ -13,6 +13,8 @@
 *.pptx
 *.xlsx
 *.rar
+*.log
+*.bak
 
 # 忽略資料集圖片
 data/
