@@ -356,6 +356,39 @@ def find_enhanced_dir(darkface_root, key):
     return None
 
 
+# ── 各方法的增強圖資料夾設定 ─────────────────────────────────
+# 放在 module 層級（而非 __main__ 區塊內），讓 detect_darkface_dsfd_demo.py
+# 可以直接 import 這份清單，不用另外複製一份、日後改一邊忘了改另一邊。
+# ⚠️ 這是這次 patch 唯一的功能性修改，其餘邏輯與你原本跑出正式數字的
+#    版本完全一致，不影響已經產生的 DETECTION_COMPARE_DSFD*.csv。
+METHODS = [
+    {
+        'name':   'Zero-DCE',
+        'key':    'DCE',
+        'params': '79,416',
+        'train':  'SICE P1',
+    },
+    {
+        'name':   'Zero-DCE++',
+        'key':    'DCE2plus',
+        'params': '10,561',
+        'train':  'SICE P1',
+    },
+    {
+        'name':   'SCI',
+        'key':    'SCI',
+        'params': '258 †',
+        'train':  'unsupervised',
+    },
+    {
+        'name':   'DSC-DCE+ (Ours)',
+        'key':    'ablation_20260602_210231_E_HE',
+        'params': '24,312',
+        'train':  'LOL-V1',
+    },
+]
+
+
 if __name__ == '__main__':
     args = parse_args()
 
@@ -373,33 +406,8 @@ if __name__ == '__main__':
 
     detector = build_dsfd_detector(device)
 
-    # ── 各方法的增強圖資料夾（跟 detect_darkface_compare.py 一致）───
-    methods = [
-        {
-            'name':   'Zero-DCE',
-            'key':    'DCE',
-            'params': '79,416',
-            'train':  'SICE P1',
-        },
-        {
-            'name':   'Zero-DCE++',
-            'key':    'DCE2plus',
-            'params': '10,561',
-            'train':  'SICE P1',
-        },
-        {
-            'name':   'SCI',
-            'key':    'SCI',
-            'params': '258 †',
-            'train':  'unsupervised',
-        },
-        {
-            'name':   'DSC-DCE+ (Ours)',
-            'key':    'ablation_20260602_210231_E_HE',
-            'params': '24,312',
-            'train':  'LOL-V1',
-        },
-    ]
+    # ── 各方法的增強圖資料夾（沿用 module 層級的 METHODS 設定）───
+    methods = METHODS
 
     # ── 原始低光圖的 baseline ────────────────────────────────
     print(f"\n{'='*57}")
