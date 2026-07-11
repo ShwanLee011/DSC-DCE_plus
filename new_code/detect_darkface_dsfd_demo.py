@@ -95,6 +95,15 @@ def parse_args():
         help="custom 模式：逗號分隔的檔名清單，例如 img001.jpg,img002.jpg"
     )
     parser.add_argument(
+        "--full_csv", type=str, default=None,
+        help="top_gain 模式要讀取的 FULL.csv 路徑。預設為 "
+             "DarkFace/detection_compare/DETECTION_COMPARE_DSFD_FULL.csv。"
+             "若你是用 rebuild_dsfd_full_csv.py（未加 --overwrite）產生了 "
+             "DETECTION_COMPARE_DSFD_FULL_repaired.csv，請務必用這個參數指向它，"
+             "否則 top_gain 會誤用舊的（png/jpg 對不上、方法欄位全是 0 的）檔案，"
+             "選出來的圖片跟『哪個模型增強效果最好』無關。"
+    )
+    parser.add_argument(
         "--panel_height", type=int, default=360,
         help="比較圖中每一格縮放後的高度（像素），預設 360"
     )
@@ -113,13 +122,18 @@ def find_image_variant(folder, stem):
     return None
 
 
-def select_filenames_top_gain(darkface_root, ours_name, num_samples):
+def select_filenames_top_gain(darkface_root, ours_name, num_samples, csv_path=None):
     """
-    從已產生的 DETECTION_COMPARE_DSFD_FULL.csv 裡，
-    挑出「Ours 比原圖(original)多偵測到最多臉」的 N 張圖檔名。
+    從 FULL.csv 裡，挑出「Ours 比原圖(original)多偵測到最多臉」的 N 張圖檔名。
+
+    csv_path 預設讀 DETECTION_COMPARE_DSFD_FULL.csv；
+    若你用 rebuild_dsfd_full_csv.py（未加 --overwrite）產生了
+    DETECTION_COMPARE_DSFD_FULL_repaired.csv，記得用 --full_csv 指過去，
+    否則會讀到 png/jpg 對不上、方法欄位全是 0 的舊檔案。
     """
-    csv_path = os.path.join(darkface_root, "detection_compare",
-                             "DETECTION_COMPARE_DSFD_FULL.csv")
+    if csv_path is None:
+        csv_path = os.path.join(darkface_root, "detection_compare",
+                                 "DETECTION_COMPARE_DSFD_FULL.csv")
     if not os.path.exists(csv_path):
         print(f"❌ 找不到 {csv_path}")
         print("   top_gain 模式需要先執行過一次完整的 detect_darkface_dsfd.py"
@@ -130,6 +144,16 @@ def select_filenames_top_gain(darkface_root, ours_name, num_samples):
     df = pd.read_csv(csv_path)
     if ours_name not in df.columns or 'original' not in df.columns:
         print(f"❌ CSV 欄位不齊全，實際欄位：{list(df.columns)}")
+        sys.exit(1)
+
+    # 保護機制：如果所有方法欄位加總都是 0，代表這份 CSV 很可能就是
+    # 還沒修復、png/jpg 對不上的舊版本 —— 直接停下來提醒，而不是默默選出
+    # 一堆跟「增強效果最好」完全無關的圖片。
+    if df[ours_name].sum() == 0:
+        print(f"❌ 這份 CSV 裡 '{ours_name}' 欄位全部是 0：{csv_path}")
+        print("   這通常代表讀到的是尚未修復（png/jpg 對不上）的舊版 FULL.csv。")
+        print("   請先用 rebuild_dsfd_full_csv.py 修復，"
+              "再用 --full_csv 指向修復後的檔案（或用 --overwrite 直接蓋掉原檔）。")
         sys.exit(1)
 
     df = df.copy()
@@ -250,7 +274,8 @@ if __name__ == '__main__':
 
     # ── 挑圖 ────────────────────────────────────────────────
     if args.mode == "top_gain":
-        filenames = select_filenames_top_gain(darkface_root, ours_name, args.num_samples)
+        filenames = select_filenames_top_gain(darkface_root, ours_name, args.num_samples,
+                                              csv_path=args.full_csv)
     elif args.mode == "random":
         filenames = select_filenames_random(original_dir, args.num_samples, args.seed)
     else:
