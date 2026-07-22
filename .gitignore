@@ -18,6 +18,8 @@
 *.exe
 *.winmd
 *.tmp
+*.dll
+*.bat
 
 
 # 忽略資料集圖片
@@ -32,6 +34,7 @@ SICE/
 Dataset_Part1 /
 Zero-DCE_extension-main/
 code/
+LaTeX/
 
 # 忽略 Log 和暫存檔
 runs/
