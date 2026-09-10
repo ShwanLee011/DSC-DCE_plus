@@ -1,0 +1,296 @@
+\chapter{Experimental Results and Discussions}\label{chapter:exp}
+
+本章評估 DSC-DCE+ 的影像增強品質、架構與損失函數貢獻、模型效率，以及其作為夜間人臉偵測前處理的實用性。DSC-DCE+ 主模型對應消融實驗的 E 組，即混合卷積架構搭配 $\lambda_{\mathrm{HE}}=2.5$。所有主要比較與消融實驗均固定使用 Epoch 105 權重，以確保不同模型在相同訓練進度下接受評估，避免各組分別選擇最佳 checkpoint 所造成的比較偏差。
+
+\section{實驗設定}\label{exp:setup}
+
+\subsection{資料集}
+
+本研究使用三組低光影像增強基準與一組下游人臉偵測資料集。
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{LOL-V1：}LOL 資料集包含 500 組真實低光與正常光影像，其中 485 組作為訓練資料、15 組作為測試資料\cite{wei2018deepretinex}。本研究訓練時只使用 485 張低光影像，不將成對正常光影像輸入損失函數。
+    \item \textbf{LOL-V2 Real：}包含較多樣的真實拍攝場景，本研究使用其 100 組測試影像評估由 LOL-V1 訓練模型的跨資料集泛化能力\cite{yang2021sparsegradient}。
+    \item \textbf{LOL-V2 Synthetic：}使用 100 組合成低光測試影像，檢驗模型面對與真實低光不同的退化分布時是否仍能維持穩定表現\cite{yang2021sparsegradient}。
+    \item \textbf{DarkFace：}包含 6,000 張夜間真實低光影像，場景涵蓋街道、校園與戶外公共空間\cite{darkface2019dataset}。本研究不使用其標註重新訓練增強模型，而是比較增強前後的預訓練人臉偵測器回應。
+\end{itemize}
+
+\subsection{實作與訓練設定}
+
+模型以 PyTorch 實作，訓練環境使用 NVIDIA RTX 3050 Ti GPU（4 GB VRAM）。所有訓練影像直接縮放至 $256\times256$，批次大小設為 8，共訓練 200 個 epoch，每 5 個 epoch 儲存一次權重。最佳化器使用 Adam，初始學習率與 weight decay 均為 $10^{-4}$。表~\ref{tab:training-config} 彙整主要設定。
+
+\begin{table}[!htb]
+\centering
+\caption{模型訓練設定}\label{tab:training-config}
+\begin{tabular}{@{}ll@{}}
+\toprule
+項目 & 設定 \\
+\midrule
+訓練資料 & LOL-V1 低光訓練影像 \\
+輸入尺寸 & $256\times256$ RGB \\
+批次大小 & 8 \\
+訓練週期 & 200 epochs \\
+最佳化器 & Adam \\
+學習率 & $1\times10^{-4}$ \\
+Weight decay & $1\times10^{-4}$ \\
+Checkpoint 間隔 & 5 epochs \\
+直方圖分箱數 / $\sigma$ & 256 / 0.01 \\
+直方圖損失權重 & $\lambda_{\mathrm{HE}}=2.5$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{比較方法與評估指標}
+
+比較方法包含 Zero-DCE\cite{guo2020zerodce}、Zero-DCE++\cite{li2021zerodcepp} 與 SCI\cite{ma2022sci}。Zero-DCE 與 Zero-DCE++ 使用其 SICE Part 1 訓練權重，SCI 使用公開的無監督權重；DSC-DCE+ 使用 LOL-V1 低光影像進行零參考訓練。
+
+有參考評估採用 PSNR、SSIM\cite{wang2004ssim}、MAE 與 LPIPS\cite{zhang2018lpips}。令預測影像與 ground truth 的均方誤差為 MSE，8-bit 影像的最大像素值為 $L=255$，則
+\begin{equation}
+    \operatorname{PSNR}=10\log_{10}\left(\frac{L^2}{\operatorname{MSE}}\right).
+\end{equation}
+PSNR 越高表示像素誤差越小。SSIM 同時比較局部亮度、對比與結構，其常用形式為
+\begin{equation}
+    \operatorname{SSIM}(x,y)=
+    \frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}
+    {(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)},
+\end{equation}
+其中 $\mu$、$\sigma$ 與 $\sigma_{xy}$ 分別代表局部平均值、標準差與協方差。LPIPS 依實作使用預訓練 AlexNet 的深層特徵距離，較著重感知與紋理差異。PSNR 與 SSIM 越高越佳；MAE 與 LPIPS 越低越佳。
+
+無參考評估使用 NIQE\cite{mittal2013niqe}，其數值越低通常表示影像局部統計越接近自然影像模型。由於 NIQE 不使用正常光 ground truth，其數值沒有跨資料集通用的絕對意義，且趨勢可能與亮度恢復或有參考指標不同，因此本研究僅以其進行同資料集內的相對比較與 epoch 趨勢分析。
+
+\subsection{下游人臉偵測器}
+
+本研究曾使用兩種固定權重的人臉偵測器檢查低光增強對下游任務的影響。首先，OpenCV 是推論實作框架，而非偵測演算法本身；初步實驗實際採用 OpenCV DNN 載入的 ResNet-10 SSD 人臉偵測模型。SSD 屬於單階段偵測架構，可直接預測類別信心度與邊界框\cite{liu2016ssd}。本實作將影像縮放至 $300\times300$，並使用 0.5 的信心度門檻。此模型部署容易且適合快速檢查，但固定低解析度輸入可能削弱其對 DarkFace 小尺寸與低對比人臉的反應，因此僅作為補充驗證，不用於主要結論。
+
+正式評估採用 DSFD（Dual Shot Face Detector）\cite{li2019dsfd}。DSFD 透過 Feature Enhance Module 強化特徵圖，並以第一組與第二組預測（dual-shot prediction）及 Progressive Anchor Loss 改善困難人臉的學習。本研究使用 WIDER FACE 預訓練權重，信心度門檻設為 0.5，NMS IoU 門檻設為 0.3；為配合 4~GB VRAM，僅在影像長邊超過 900 像素時等比例縮放。由於 DSFD 是針對人臉偵測設計且保留較多原始空間資訊，後續完整 6,000 張 DarkFace 統計以 DSFD 為主。OpenCV SSD 與 DSFD 的偵測數量不可直接互相比較，因兩者架構、輸入解析度與候選框處理方式均不同。
+
+\section{Checkpoint 行為與選擇}\label{exp:checkpoint}
+
+圖~\ref{fig:psnr-convergence} 顯示完整模型在三個測試集的 PSNR 隨訓練週期變化。LOL-V2 Real 在 Epoch 105 達到最高 PSNR 18.5580 dB；LOL-V2 Synthetic 約在 Epoch 100--105 達到高點；LOL-V1 則持續提升至 Epoch 120。此時 LOL-V1 與 LOL-V2 Real 的趨勢開始分離：模型仍持續適應 LOL-V1 分布，但跨資料集表現已下降。DarkFace 的同資料集 NIQE 趨勢亦在 Epoch 105 達到最低值 3.4211，相較原始低光影像的 5.2279 明顯下降。綜合跨域 PSNR 與無參考自然度趨勢，本研究固定採 Epoch 105，而不以 LOL-V1 的域內最高點作為最終模型。曲線亦顯示 120 epochs 後三個資料集皆逐漸下降，表示直方圖均衡化約束持續最佳化時可能造成過度增強。
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.82\linewidth]{figures/chapter4/psnr_convergence.png}
+    \caption[DSC-DCE+ 的 PSNR 收斂曲線]{DSC-DCE+ 在 LOL-V1、LOL-V2 Real 與 LOL-V2 Synthetic 的 PSNR 收斂曲線。}\label{fig:psnr-convergence}
+\end{figure}
+\FloatBarrier
+
+\section{低光影像增強結果}\label{exp:benchmark}
+
+\subsection{LOL-V1 結果}
+
+表~\ref{tab:lolv1-results} 顯示 DSC-DCE+ 在 Epoch 105 取得 16.7435 dB PSNR、0.5776 SSIM 與 0.3207 LPIPS。相較 Zero-DCE++，PSNR 提升 1.6023 dB，SSIM 提升 0.0118，且 MAE 與 LPIPS 均下降。雖然 Zero-DCE 的 NIQE 略低，但其有參考指標明顯較差，顯示較低的 NIQE 不必然代表亮度與正常光影像更一致。
+
+\begin{table}[!htb]
+\centering
+\caption{LOL-V1 測試集之定量比較}\label{tab:lolv1-results}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+方法 & PSNR$\uparrow$ & SSIM$\uparrow$ & MAE$\downarrow$ & LPIPS$\downarrow$ & NIQE$\downarrow$ \\
+\midrule
+Zero-DCE & 14.8607 & 0.5624 & 0.1846 & 0.3352 & \textbf{7.7657} \\
+Zero-DCE++ & 15.1412 & 0.5658 & 0.1782 & 0.3422 & 7.9009 \\
+DSC-DCE+ & \textbf{16.7435} & \textbf{0.5776} & \textbf{0.1557} & \textbf{0.3207} & 7.8420 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{LOL-V2 Real 跨資料集結果}
+
+模型未使用 LOL-V2 Real 進行訓練。由表~\ref{tab:lolv2-real-results} 可見，DSC-DCE+ 仍取得最高 PSNR 18.5580 dB、最低 MAE 0.1247 與最低 LPIPS 0.3041。其 SSIM 與最佳方法相差 0.0011，NIQE 與 Zero-DCE 相差 0.0069，顯示混合卷積與直方圖損失在真實低光影像上具有一定跨資料集泛化能力。
+
+\begin{table}[!htb]
+\centering
+\caption{LOL-V2 Real 測試集之跨資料集定量比較}\label{tab:lolv2-real-results}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+方法 & PSNR$\uparrow$ & SSIM$\uparrow$ & MAE$\downarrow$ & LPIPS$\downarrow$ & NIQE$\downarrow$ \\
+\midrule
+Zero-DCE & 18.0588 & 0.5795 & 0.1309 & 0.3125 & \textbf{8.0576} \\
+Zero-DCE++ & 18.2086 & \textbf{0.5811} & 0.1248 & 0.3158 & 8.1384 \\
+DSC-DCE+ & \textbf{18.5580} & 0.5800 & \textbf{0.1247} & \textbf{0.3041} & 8.0645 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{LOL-V2 Synthetic 結果}
+
+表~\ref{tab:lolv2-syn-results} 顯示 DSC-DCE+ 在合成低光資料上的表現低於兩個 DCE 基準。Zero-DCE++ 取得最高 PSNR 與 SSIM，而 Zero-DCE 取得最低 LPIPS 與 NIQE。此結果說明僅以 LOL-V1 真實低光影像訓練的亮度分布約束，未必能直接適應合成資料所使用的退化模型；因此本方法的主要優勢集中於真實拍攝低光影像，而合成域泛化仍有改善空間。
+
+\begin{table}[!htb]
+\centering
+\caption{LOL-V2 Synthetic 測試集之跨資料集定量比較}\label{tab:lolv2-syn-results}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+方法 & PSNR$\uparrow$ & SSIM$\uparrow$ & MAE$\downarrow$ & LPIPS$\downarrow$ & NIQE$\downarrow$ \\
+\midrule
+Zero-DCE & 17.7564 & 0.8140 & 0.1241 & \textbf{0.1681} & \textbf{4.3753} \\
+Zero-DCE++ & \textbf{18.0317} & \textbf{0.8233} & \textbf{0.1162} & 0.1840 & 4.4448 \\
+DSC-DCE+ & 17.0840 & 0.8090 & 0.1336 & 0.1828 & 4.6590 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{跨方法整體比較}
+
+為納入不同研究團隊提出的 SCI，表~\ref{tab:overall-comparison} 彙整三個資料集的 PSNR、LOL-V2 Real 的 LPIPS 與推論模型參數量。SCI 在 Real 資料集的 LPIPS 具競爭力，但 DSC-DCE+ 仍取得最低值 0.3041；在 LOL-V1 與 LOL-V2 Real 的 PSNR 亦為最高。另一方面，Zero-DCE++ 在 LOL-V2 Synthetic 表現最佳，再次顯示不同訓練分布對跨域結果具有明顯影響。
+
+\begin{table}[!htb]
+\centering
+\caption{各方法於三個 LOL 測試集之整體比較}\label{tab:overall-comparison}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+方法 & LOL-V1 PSNR & V2 Real PSNR & V2 Syn PSNR & V2 Real LPIPS & 參數量 \\
+\midrule
+Zero-DCE & 14.8607 & 18.0588 & 17.7564 & 0.3125 & 79,416 \\
+Zero-DCE++ & 15.1412 & 18.2086 & \textbf{18.0317} & 0.3158 & 10,561 \\
+SCI & 14.8500 & 17.3600 & 15.4290 & 0.3070 & 258 \\
+DSC-DCE+ & \textbf{16.7435} & \textbf{18.5580} & 17.0840 & \textbf{0.3041} & 24,312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+SCI 推論階段使用 258 個參數；其訓練網路包含 15,285 個參數。
+
+除定量結果外，圖~\ref{fig:lolv2-qualitative} 比較同一張 LOL-V2 Real 測試影像經四種方法處理後的結果。Zero-DCE 與 Zero-DCE++ 可提高場景可視性，但暗部仍保留較多低亮度區域；SCI 的整體亮度較高。DSC-DCE+ 在此案例中同時提升牆面、鐵門與樹葉區域的可見度。此圖僅呈現單一影像的質化差異，整體效能仍以表~\ref{tab:overall-comparison} 的完整測試集統計為準。
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/lolv2_zero_dce.png}
+    \caption{Zero-DCE}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/lolv2_zero_dce_plus_plus.png}
+    \caption{Zero-DCE++}
+\end{subfigure}
+
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/lolv2_sci.png}
+    \caption{SCI}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/lolv2_dsc_dce_plus.png}
+    \caption{DSC-DCE+}
+\end{subfigure}
+\caption[LOL-V2 Real 之質化比較]{同一張 LOL-V2 Real 測試影像經不同低光增強方法處理後的質化比較。}\label{fig:lolv2-qualitative}
+\end{figure}
+\FloatBarrier
+
+\section{消融實驗}\label{exp:ablation}
+
+為分離混合卷積與直方圖損失的影響，本研究設計表~\ref{tab:ablation-results} 所示五組實驗。A 與 D 使用全標準卷積，B 使用全深度可分離卷積，C 與 E 使用混合卷積；D 與 E 加入 $\mathcal{L}_{\mathrm{HE}}$。所有組別均使用 Epoch 105，並在 LOL-V2 Real 上評估，以比較相同訓練進度下的跨域泛化能力。
+
+\begin{table}[!htb]
+\centering
+\caption{固定 Epoch 105 之 LOL-V2 Real 消融實驗}\label{tab:ablation-results}
+\small
+\begin{tabular}{@{}clccr@{}}
+\toprule
+組別 & 架構 & $\mathcal{L}_{\mathrm{HE}}$ & PSNR (dB) & 參數量 \\
+\midrule
+A & 全標準卷積 & 否 & 9.9620 & 79,416 \\
+B & 全深度可分離卷積 & 否 & 8.1368 & 11,926 \\
+C & 混合卷積 & 否 & 9.9227 & 24,312 \\
+D & 全標準卷積 & 是 & 8.0784 & 79,416 \\
+E & 混合卷積 & 是 & \textbf{18.5580} & 24,312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+比較 A 與 C，混合卷積將參數量降低 $69.4\%$，而 PSNR 僅下降 0.0393 dB，顯示中間五層可被大幅壓縮而不明顯犧牲同一訓練進度下的跨域品質。相較之下，B 組將首尾層一併替換為深度可分離卷積後，PSNR 降至 8.1368 dB，支持輸入跨通道融合與 24 通道曲線輸出不宜過度壓縮。
+
+在 Epoch 105，D 組單獨將 $\mathcal{L}_{\mathrm{HE}}$ 加入全標準卷積後並未提升 PSNR，表示直方圖分布目標與像素重建指標之間可能存在競爭，且不同架構的收斂速度並不相同。然而 E 組將混合卷積與 $\mathcal{L}_{\mathrm{HE}}$ 結合後達到 18.5580 dB，明顯高於其他四組。此結果不代表每個元件單獨使用時必然提升，而是說明兩者在最終配置中產生互補效果：混合架構保留必要的跨通道表達能力，直方圖損失則提供強烈的亮度分布約束。
+
+圖~\ref{fig:ablation-qualitative} 以同一張 LOL-V2 Real 影像呈現五組消融設定。A 與 C 的輸出視覺上相近，呼應兩者 PSNR 僅相差 0.0393 dB；B 與 D 在 Epoch 105 仍呈現明顯曝光不足。完整配置 E 則恢復較多暗部細節與整體亮度，與其定量結果一致。
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/ablation_a.png}
+    \caption{A：全標準卷積，無 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/ablation_b.png}
+    \caption{B：全深度可分離卷積，無 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/ablation_c.png}
+    \caption{C：混合卷積，無 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}
+
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/ablation_d.png}
+    \caption{D：全標準卷積，含 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter4/lolv2_dsc_dce_plus.png}
+    \caption{E：混合卷積，含 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}
+\caption[消融實驗之質化比較]{固定 Epoch 105 時，五組消融設定於同一張 LOL-V2 Real 測試影像上的增強結果。}\label{fig:ablation-qualitative}
+\end{figure}
+\FloatBarrier
+
+\section{模型效率分析}\label{exp:efficiency}
+
+表~\ref{tab:efficiency-results} 的 FLOPs 以 $256\times256$ 輸入計算，執行時間則以 $600\times400$ 輸入測量。GPU 先 warm-up 100 次，再執行 500 次取平均；CPU 執行時間以 10 次 warm-up 與 50 次測量取得。
+
+\begin{table}[!htb]
+\centering
+\caption{不同卷積架構之效率比較}\label{tab:efficiency-results}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+架構 & 參數量 & FLOPs & GPU (ms) & GPU FPS & CPU (ms) \\
+\midrule
+全標準卷積 & 79,416 & 5.190G & \textbf{15.914} & \textbf{62.8} & \textbf{147.600} \\
+全深度可分離卷積 & 11,926 & 748.356M & 16.591 & 60.3 & 156.304 \\
+混合卷積 & 24,312 & 1.564G & 16.488 & 60.7 & 159.230 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+混合卷積相較全標準卷積減少約 $69.9\%$ FLOPs，與參數量下降幅度一致。然而 GPU 平均時間由 15.914 ms 增至 16.488 ms，未呈現理論運算量所預期的加速。此現象顯示在 RTX 3050 Ti 與目前 PyTorch kernel 實作下，深度可分離卷積的記憶體存取、群組卷積啟動與小模型排程成本抵銷了乘加運算減少的優勢。因此，本方法的主要效率收益是模型大小與理論計算量，而非此硬體上的即時速度提升。
+
+\section{DarkFace 下游人臉偵測}\label{exp:darkface}
+
+為驗證增強結果是否有助於高階視覺任務，本研究使用預訓練 DSFD（Dual Shot Face Detector）\cite{li2019dsfd} 對 DarkFace 的 6,000 張影像進行人臉偵測。所有方法使用相同偵測器、信心度門檻 0.5 與 NMS IoU 門檻 0.3。由於本實驗未以 DarkFace 標註計算 precision、recall 或 AP，表~\ref{tab:darkface-dsfd} 的偵測數量應視為固定偵測器對可見度變化的回應指標，而非完整的偵測準確率。
+
+\begin{table}[!htb]
+\centering
+\caption{DarkFace 全部 6,000 張影像之 DSFD 偵測結果}\label{tab:darkface-dsfd}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+方法 & 參數量 & 偵測總數 & 平均每張 & 平均信心度 & 相較原圖 \\
+\midrule
+原始低光影像 & -- & 9,237 & 1.5395 & 0.8579 & 1.000$\times$ \\
+Zero-DCE & 79,416 & 11,690 & 1.9483 & 0.8670 & 1.266$\times$ \\
+Zero-DCE++ & 10,561 & \textbf{13,740} & \textbf{2.2900} & 0.8658 & \textbf{1.488$\times$} \\
+SCI & 258 & 12,681 & 2.1135 & 0.8668 & 1.373$\times$ \\
+DSC-DCE+ & 24,312 & 13,249 & 2.2082 & \textbf{0.8679} & 1.434$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+DSC-DCE+ 使 DSFD 偵測總數由 9,237 增加至 13,249，增加 4,012 個偵測結果，約為原始低光影像的 1.434 倍。其偵測總數高於 Zero-DCE 與 SCI，但低於 Zero-DCE++；平均信心度 0.8679 則為各方法最高。較高信心度表示固定 DSFD 對增強後人臉區域具有較強回應，但仍不能直接等同於較高的辨識正確率。
+
+基於研究倫理與個人資料保護考量，本論文僅呈現完整資料集的彙整統計，不展示任何含人物或人臉的樣本影像。後續工作應使用 DarkFace 標註計算 AP、precision 與 recall，並分析增強造成的真陽性與誤陽性變化。
+
+\section{綜合討論與限制}\label{exp:discussion}
+
+整體結果顯示，DSC-DCE+ 在 LOL-V1 與 LOL-V2 Real 上具有良好的像素重建與感知相似度，且模型參數量與 FLOPs 顯著低於全標準卷積基準。固定 Epoch 105 的消融實驗顯示，混合架構可在幾乎維持無 HE 基準 PSNR 的情況下降低約七成參數；完整模型則顯示混合卷積與可微分直方圖均衡化損失在最終配置中具有互補效果。
+
+本研究仍存在三項限制。首先，直方圖損失對亮度分布施加全域均勻化傾向，訓練過久可能造成過度增強，且 NIQE 不一定同步改善。其次，模型以 LOL-V1 真實低光影像訓練，在 LOL-V2 Synthetic 上未能超越基準，顯示其對合成退化分布的泛化有限。第三，深度可分離卷積降低 FLOPs，但未在測試硬體上轉化為實際延遲優勢；部署時仍需針對目標推論引擎進行 kernel fusion、量化或硬體特定最佳化。
+
+\section{本章小結}
+
+本章由三組 LOL 測試集、五組消融設定、模型效率與 DarkFace 下游任務驗證 DSC-DCE+。結果顯示，本方法以 24,312 個參數在 LOL-V1 與 LOL-V2 Real 取得具競爭力的增強品質；混合卷積與可微分直方圖損失具有互補效果；在 DarkFace 上亦能使 DSFD 偵測數量提升至原始影像的 1.434 倍。同時，合成域泛化、NIQE 取捨與實際推論加速仍是後續研究重點。

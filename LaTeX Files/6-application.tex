@@ -1,0 +1,108 @@
+\chapter{低光人臉偵測應用與綜合討論}\label{chapter:application}
+
+本章將低光增強模型視為固定人臉偵測器的前處理，使用 DarkFace 全部 6,000 張影像檢查增強前後的偵測回應。主要評估採用 DSFD，OpenCV ResNet-10 SSD 則作為補充基準。由於本研究未執行預測框與標註框的 IoU 配對，本章將偵測總數與平均信心度限定為偵測器回應指標，而不等同於 AP、precision 或 recall。最後綜合第四、第五章結果，從內部效度、建構效度與外部效度界定研究結論的適用範圍。
+
+\section{DarkFace 下游人臉偵測}\label{exp:darkface}
+
+為驗證增強結果是否有助於高階視覺任務，本研究使用預訓練 DSFD（Dual Shot Face Detector）\cite{li2019dsfd} 對 DarkFace 的 6,000 張影像進行人臉偵測。所有方法使用相同偵測器、信心度門檻 0.5 與 NMS IoU 門檻 0.3。由於本實驗未以 DarkFace 標註計算 precision、recall 或 AP，表~\ref{tab:darkface-dsfd} 的偵測數量應視為固定偵測器對可見度變化的回應指標，而非完整的偵測準確率。
+
+\begin{table}[!htb]
+\centering
+\caption{DarkFace 全部 6,000 張影像之 DSFD 偵測結果}\label{tab:darkface-dsfd}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+方法 & 參數量 & 偵測總數 & 平均每張 & 平均信心度 & 相較原圖 \\
+\midrule
+原始低光影像 & -- & 9,237 & 1.5395 & 0.8579 & 1.000$\times$ \\
+Zero-DCE & 79,416 & 11,690 & 1.9483 & 0.8670 & 1.266$\times$ \\
+Zero-DCE++ & 10,561 & \textbf{13,740} & \textbf{2.2900} & 0.8658 & \textbf{1.488$\times$} \\
+SCI & 258 & 12,681 & 2.1135 & 0.8668 & 1.373$\times$ \\
+DSC-DCE+ & 24,312 & 13,253 & 2.2088 & \textbf{0.8679} & 1.435$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+DSC-DCE+ 使 DSFD 偵測總數由 9,237 增加至 13,253，增加 4,016 個偵測結果，約為原始低光影像的 1.435 倍。其偵測總數高於 Zero-DCE 與 SCI，但低於 Zero-DCE++；平均信心度 0.8679 則為各方法最高。較高信心度表示固定 DSFD 對增強後人臉區域具有較強回應，但仍不能直接等同於較高的辨識正確率。
+
+作為補充檢查，表~\ref{tab:darkface-opencv} 彙整 OpenCV DNN ResNet-10 SSD 在相同 6,000 張影像、信心度門檻 0.5 下的偵測數量。該偵測器在原始低光影像僅產生 8 個偵測，而 DSC-DCE+ 增強後為 155 個，為五種輸入中最高。由於固定 $300\times300$ 輸入使此偵測器對 DarkFace 小臉極不敏感，倍數容易被極低基準放大，因此此結果只作為補充趨勢，不與 DSFD 數量互相比較，也不作為主要結論。
+
+\begin{table}[!htb]
+\centering
+\caption{DarkFace 之 OpenCV ResNet-10 SSD 補充偵測結果}\label{tab:darkface-opencv}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+方法 & 偵測總數 & 平均每張 & 相較原圖 \\
+\midrule
+原始低光影像 & 8 & 0.0013 & 1.0$\times$ \\
+Zero-DCE & 35 & 0.0058 & 4.4$\times$ \\
+Zero-DCE++ & 120 & 0.0200 & 15.0$\times$ \\
+SCI & 121 & 0.0202 & 15.1$\times$ \\
+DSC-DCE+ & \textbf{155} & \textbf{0.0258} & \textbf{19.4$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+除完整資料集統計外，圖~\ref{fig:darkface-opencv-qualitative} 選取一張 DarkFace 夜間場景呈現原始低光影像與 DSC-DCE+ 增強結果。兩張影像皆使用相同權重與 0.5 信心度門檻的 OpenCV ResNet-10 SSD；原始影像未產生偵測框，增強後則產生 2 個偵測框。此案例可直觀呈現低光增強如何改變固定偵測器的回應，但單張影像容易受到場景與案例選擇影響，因此不作為方法優越性的獨立證據，整體解讀仍以 6,000 張影像的統計為準。
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter6/darkface_opencv_original.png}
+    \caption{原始低光影像：0 個偵測框}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter6/darkface_opencv_dsc_dce_plus.png}
+    \caption{DSC-DCE+：2 個偵測框}
+\end{subfigure}
+\caption[DarkFace 增強前後之 OpenCV 人臉偵測示例]{DarkFace 同一夜間場景在增強前後的 OpenCV ResNet-10 SSD 回應。綠色方框為信心度門檻 0.5 下的模型預測。圖中不揭露影像檔名或人物身分資訊，亦不進行身分辨識；此單張案例僅用於質化說明，不納入個別案例的準確率推論。}\label{fig:darkface-opencv-qualitative}
+\end{figure}
+
+圖~\ref{fig:author-lowlight-example} 另以作者本人自行拍攝並同意公開的室內低光影像，補充檢查模型在 LOL 與 DarkFace 以外之實際手機影像上的輸出。DSC-DCE+ 提升臉部與背景牆面的整體亮度，但臉部高亮區域亦出現接近飽和的現象，顯示曝光提升與局部細節保留仍存在取捨。此示例未用於訓練、checkpoint 選擇或定量統計，僅用來呈現模型面對額外真實場景時的視覺行為。
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter6/author_lowlight_input.jpeg}
+    \caption{作者自行拍攝之低光輸入}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter6/author_lowlight_dsc_dce_plus.jpg}
+    \caption{DSC-DCE+ 增強結果}
+\end{subfigure}
+\caption[作者自行拍攝影像之增強示例]{作者本人自行拍攝並同意公開之手機低光影像及 DSC-DCE+ 增強結果。此圖僅用於額外真實場景的質化說明，不納入 DarkFace 或 LOL 的定量統計。}\label{fig:author-lowlight-example}
+\end{figure}
+\FloatBarrier
+
+後續工作仍應使用 DarkFace 標註計算 AP、precision 與 recall，並分析增強造成的真陽性與誤陽性變化。
+
+\section{綜合討論與限制}\label{exp:discussion}
+
+整體結果顯示，DSC-DCE+ 在訓練域 LOL-V1 與主要跨域基準 LOL-V2 Real 上具有良好的像素重建與感知相似度，且模型參數量與 MACs 顯著低於全標準卷積基準。固定 Epoch 105 的消融實驗顯示，混合架構可在幾乎維持無 HE 基準 PSNR 的情況下降低約七成參數；完整模型則顯示混合卷積與可微分直方圖均衡化損失在最終配置中具有互補效果。
+
+本研究仍存在三項限制。首先，直方圖損失對亮度分布施加全域均勻化傾向，訓練過久可能造成過度增強，且 NIQE 不一定同步改善。其次，模型以 LOL-V1 真實低光影像訓練，在 LOL-V2 Synthetic 上未能超越基準，顯示其對合成退化分布的泛化有限。第三，深度可分離卷積降低 MACs，但未在測試硬體上轉化為實際延遲優勢；部署時仍需針對目標推論引擎進行 kernel fusion、量化或硬體特定最佳化。
+
+\section{實驗效度與可推論範圍}\label{exp:validity}
+
+\subsection{內部效度}
+
+消融實驗固定 Epoch 105、訓練資料與主要超參數，有助於控制 checkpoint 選擇偏差，但所有組別目前各只有一次訓練結果，尚未以多個亂數種子估計變異。A 與 C 能較直接比較中間卷積替換，B 則同時改變首尾層，無法將性能下降歸因於單一位置。D 與 E 的巨大差距顯示交互作用值得分析，但沒有完整重複實驗前，不宜將其解釋為普遍的收斂定律。
+
+前期 $\lambda_{\mathrm{HE}}=2.5$ 與 5.0 的篩選曾參考 LOL-V2 Real 與 Synthetic 的 checkpoint 快照，最終 Epoch 105 又依 LOL-V2 Real PSNR 選定，並以 DarkFace NIQE 補充檢查該 checkpoint 的無參考自然度。因此，LOL-V2 不只用於最終評估，也參與超參數及 checkpoint 的開發決策。若要取得更嚴格的無偏估計，應另設 validation set，並保留完全不參與權重與 checkpoint 選擇的額外測試集。現有結果仍可用於比較本研究設定下的模型行為，但推論範圍需限定於既定資料與選模流程。
+
+\subsection{建構效度}
+
+PSNR、SSIM 與 LPIPS 分別衡量像素誤差、局部結構與深層感知距離，沒有任何單一指標可完整代表主觀品質。NIQE 依賴自然場景統計模型，可能偏好較平滑或特定對比的影像，因此本文不以其進行跨模型排名。DarkFace 偵測總數亦可能同時包含新增真陽性與新增誤陽性；平均信心度只表示偵測器對已輸出框的內部評分，不能替代標註配對後的 precision、recall 與 AP。
+
+質化比較只展示單一 LOL-V2 Real 範例，容易受案例選擇影響。因此，本文將定量表格視為主要證據，圖像僅用於說明不同方法可能產生的視覺差異。未來可增加隨機抽樣、多種場景與失敗案例，並進行主觀評分或下游任務的標註式評估。
+
+\subsection{外部效度與部署限制}
+
+DSC-DCE+ 只使用 LOL-V1 的 485 張低光影像訓練，資料規模與相機來源有限。LOL-V2 Real 的結果支持一定真實跨域能力，但 LOL-V2 Synthetic 的下降顯示泛化並非對所有退化形式成立。DarkFace 只代表夜間人臉場景，不能直接推論至自動駕駛、醫學影像、水下影像或其他感測器。
+
+硬體實驗只在 RTX 3050 Ti 與特定 CPU／PyTorch 環境進行。Depthwise convolution 在不同推論引擎上的 kernel 實作差異很大，因此參數量與 MACs 的下降不等同於所有裝置上的延遲或能耗改善。若研究目標進一步延伸至邊緣部署，仍需在實際目標平台量測記憶體峰值、功耗、熱限制與長時間穩定性。
+
+\section{本章小結}
+
+本章結果顯示，DSC-DCE+ 使 DSFD 偵測總數由 9,237 增加至 13,253，為原始低光影像的 1.435 倍，且平均信心度為比較方法中最高；OpenCV SSD 補充實驗亦呈現偵測回應增加。然而，偵測數量可能同時包含真陽性與誤陽性，因此不能直接推論偵測準確率提升。綜合三組 LOL、消融與效率結果，本研究的主要證據支持混合卷積對模型規模的壓縮，以及混合架構與直方圖損失在特定權重及停止點下的互補性；其限制則包含訓練資料差異、單次訓練、checkpoint 選擇、合成域泛化與硬體延遲未改善。

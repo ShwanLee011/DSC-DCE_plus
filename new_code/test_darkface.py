@@ -204,7 +204,7 @@ if __name__ == '__main__':
                 [f for f in glob.glob(os.path.join(darkface_input, "*.*"))
                  if f.lower().endswith(('.jpg', '.jpeg', '.png'))],
                 key=lambda x: natural_key(os.path.basename(x))
-            )[:200]   # 只抽 200 張算基準，節省時間
+            ) # 只抽 200 張算基準，節省時間
             for ip in img_list_base:
                 try:
                     t_base = torch.from_numpy(

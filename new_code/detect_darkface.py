@@ -39,7 +39,7 @@ import urllib.request
 
 
 # ── 偵測器設定 ─────────────────────────────────────────────────
-CONF_THRESHOLD = 0.7    # 信心度門檻，低於此值的偵測結果捨棄
+CONF_THRESHOLD = 0.5    # 信心度門檻，低於此值的偵測結果捨棄
 MODEL_DIR      = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "face_detector")
 PROTOTXT_PATH  = os.path.join(MODEL_DIR, "deploy.prototxt")

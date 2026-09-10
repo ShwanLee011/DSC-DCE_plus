@@ -86,7 +86,7 @@ def train(args):
             Loss_Spa = 1   * torch.mean(L_spatial(enhanced_image, img_lowlight))
             Loss_Col = 5   * torch.mean(L_color(enhanced_image))
             Loss_Exp = 10  * torch.mean(L_exp(enhanced_image))
-            Loss_HE  = 5 * L_he(enhanced_image)
+            Loss_HE  = 2.5 * L_he(enhanced_image)
 
             loss_total = Loss_Spa + Loss_Col + Loss_Exp + Loss_TV + Loss_HE
             loss_total.backward()

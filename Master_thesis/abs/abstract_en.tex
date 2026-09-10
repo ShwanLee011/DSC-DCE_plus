@@ -1,0 +1,46 @@
+\begin{abstract}
+
+Low-light image enhancement aims to restore the visibility of images
+captured under insufficient illumination, thereby improving the performance
+of downstream applications such as nighttime face detection and surveillance.
+Existing zero-reference methods, which require no paired training data, face
+a trade-off between model efficiency and enhancement capability: Zero-DCE
+employs 79K standard convolution parameters with strong curve estimation
+capability, whereas Zero-DCE++ reduces parameters to 10K through full
+replacement with depthwise-separable convolutions at the cost of using the
+same curve parameters across iterations.
+
+This thesis proposes DSC-DCE+, a lightweight zero-reference low-light
+enhancement network that addresses this trade-off through two contributions.
+First, a hybrid convolution architecture replaces intermediate convolution
+layers with depthwise-separable convolutions while retaining standard
+convolutions at the input and output layers, reducing parameters by 69.4\% to
+24,312 while preserving independent curve estimation through 24 output
+channels. Second, a differentiable histogram equalization loss
+($\mathcal{L}_{HE}$) based on Gaussian kernel density estimation and KL
+divergence is introduced to encourage luminance dynamic range expansion
+without requiring ground truth.
+
+Experiments on the LOL-V1, LOL-V2 Real, and LOL-V2 Synthetic benchmarks show
+that the lightweight DSC-DCE+ architecture delivers strong enhancement
+performance. On the LOL-V2 Real cross-domain test
+set, DSC-DCE+ achieves the highest PSNR (18.56~dB) and lowest LPIPS (0.304)
+among all compared zero-reference methods, including Zero-DCE, Zero-DCE++,
+and SCI. At a fixed training epoch, the hybrid architecture retains nearly the
+same baseline performance while reducing approximately 70\% of the parameters,
+and its combination with the differentiable histogram equalization loss yields
+the best ablation result.
+
+Application validation on the DarkFace dataset further demonstrates the
+effectiveness of DSC-DCE+ for downstream face detection. Using the DSFD
+detector as the primary evaluation tool, DSC-DCE+ achieves approximately a
+1.4$\times$ increase in detected faces compared with the original low-light
+images. The entire training pipeline can be completed within 4~GB VRAM on a
+consumer-grade GPU (RTX~3050 Ti), supporting its
+feasibility for resource-constrained deployment.
+
+
+\vspace{0.2cm}
+Keywords: Low-light image enhancement, zero-reference learning, depthwise-separable convolution, curve estimation, histogram equalization, face detection
+
+\end{abstract}

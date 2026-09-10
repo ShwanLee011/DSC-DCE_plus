@@ -1,0 +1,173 @@
+\chapter{消融實驗與模型效率分析}\label{chapter:ablation}
+
+本章針對 DSC-DCE+ 的兩項核心設計進行控制實驗。首先整理開發前期對直方圖損失權重的探索，說明最終採用 $\lambda_{\mathrm{HE}}=2.5$ 的經驗依據；接著以 A 至 E 五組正式設定比較全標準卷積、全深度可分離卷積與混合卷積，並檢查可微分直方圖均衡化損失在不同架構下的作用；最後量測參數量、MACs、GPU 與 CPU 推論時間，分析理論輕量化能否轉化為實際速度。正式消融組別均沿用第四章的資料、評估程式與 Epoch 105，以降低額外變因。
+
+\section{直方圖損失權重之前期探索}\label{exp:he-weight-exploration}
+
+在建立最終 A--E 消融流程前，本研究曾以七層混合卷積架構探索 $\lambda_{\mathrm{HE}}=2.5$、5.0 與 7.5。這批訓練於 2026 年 5 月 30 日以前完成，當時的總損失仍包含 L2 fidelity loss；模型介面亦保留 inverse-image 輸出，但該輸出未進入總損失。若輸出未參與損失計算，便不會直接提供反向傳播梯度；然而，由於 fidelity loss 與最終訓練目標不同，本節數據只用於描述超參數探索，不與後續無 fidelity loss 的正式結果合併，也不作為 fidelity loss 有效或無效的因果證據。
+
+表~\ref{tab:he-weight-preliminary} 列出各權重在 LOL-V2 Real 與 Synthetic 測試序列中所達到的最高 PSNR。$\lambda_{\mathrm{HE}}=7.5$ 在 Real 的峰值為 18.4622 dB，略高於 2.5 的 18.3810 dB；然而 2.5 在 Synthetic 取得最高的 17.0855 dB，且 Real 與最佳值僅相差 0.0812 dB。因此，前期結果並不支持某一權重在所有資料域全面占優，而是顯示 2.5 在真實與合成測試間具有較平衡的峰值表現。
+
+\begin{table}[!htb]
+\centering
+\caption{含 L2 fidelity loss 之前期 HE 權重探索}\label{tab:he-weight-preliminary}
+\small
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$\lambda_{\mathrm{HE}}$ & Real 最佳 Epoch & Real PSNR & Synthetic 最佳 Epoch & Synthetic PSNR \\
+\midrule
+2.5 & 100 & 18.3810 & 95 & \textbf{17.0855} \\
+5.0 & 65 & 18.3634 & 65 & 17.0033 \\
+7.5 & 35 & \textbf{18.4622} & 35 & 16.9180 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+圖~\ref{fig:he-weight-preliminary-psnr} 進一步顯示三組權重的收斂時序。隨 $\lambda_{\mathrm{HE}}$ 增加，PSNR 峰值由約 Epoch 95--100 提前至 Epoch 35，之後也較早下降，表示較強的分布約束可能加速亮度擴展，同時縮短適合停止訓練的區間。由於每個權重僅執行一次訓練，曲線亦可能混入初始化與資料順序造成的變異；因此，本節只能支持「權重會改變收斂路徑與停止點」的探索性觀察。
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.94\linewidth]{figures/chapter5/he_weight_preliminary_psnr.png}
+    \caption[前期 HE 權重之 PSNR 收斂曲線]{含 L2 fidelity loss 的前期訓練中，不同 $\lambda_{\mathrm{HE}}$ 在 LOL-V2 Real 與 Synthetic 的 PSNR 變化。圓點標示各序列的最高 PSNR；7.5 組紀錄至 Epoch 110，其餘兩組紀錄至 Epoch 200。此圖僅作為超參數探索，不納入正式 A--E 消融比較。}\label{fig:he-weight-preliminary-psnr}
+\end{figure}
+\FloatBarrier
+
+\subsection{Fidelity loss 之功能重疊與移除判斷}
+
+Zero-DCE 原有的零參考目標已分別從不同層面限制增強結果：空間一致性損失保留相鄰區域的相對明暗結構，曝光控制損失約束局部平均亮度，色彩恆常性損失抑制通道偏移，曲線平滑損失則維持相鄰位置之增強參數連續。基於此設計，本研究推測額外加入輸入與輸出之 L2 fidelity loss，可能與既有的結構保持約束部分重疊；此外，直接縮小增強影像與低光輸入的像素差距，也可能抑制模型進行必要的亮度調整。為檢查此約束是否仍能提供穩定的額外效益，表~\ref{tab:fidelity-exploratory-comparison} 將 $\lambda_{\mathrm{HE}}=2.5$ 與 5.0 在移除該損失前後的結果並列。每列均先依該 run 在各資料子集的最高 PSNR 選取單一 checkpoint，再於同一 checkpoint 報告 SSIM 與 LPIPS，避免針對不同指標分別挑選 epoch。NIQE 不納入此表，因本文不使用該指標進行跨模型或跨訓練流程排名。
+
+\begin{table}[!htb]
+\centering
+\caption{L2 fidelity loss 移除前後之 LOL-V2 探索性比較}\label{tab:fidelity-exploratory-comparison}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}cclcccc@{}}
+\toprule
+$\lambda_{\mathrm{HE}}$ & Fidelity & 子集 & 最佳 Epoch & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$ \\
+\midrule
+2.5 & 有 & Real & 100 & 18.3810 & 0.5737 & 0.3147 \\
+2.5 & 無 & Real & 70 & \textbf{18.4993} & \textbf{0.5818} & \textbf{0.2999} \\
+2.5 & 有 & Synthetic & 95 & \textbf{17.0855} & 0.8017 & \textbf{0.1805} \\
+2.5 & 無 & Synthetic & 70 & 17.0362 & \textbf{0.8056} & 0.1847 \\
+\midrule
+5.0 & 有 & Real & 65 & \textbf{18.3634} & \textbf{0.5824} & \textbf{0.2947} \\
+5.0 & 無 & Real & 40 & 17.9050 & 0.5638 & 0.3268 \\
+5.0 & 有 & Synthetic & 65 & \textbf{17.0033} & 0.8011 & \textbf{0.1845} \\
+5.0 & 無 & Synthetic & 40 & 16.5709 & \textbf{0.8096} & 0.1931 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+當 $\lambda_{\mathrm{HE}}=2.5$ 時，移除 fidelity loss 後 Real PSNR 增加 0.1183 dB、SSIM 增加 0.0081，LPIPS 亦下降 0.0148；Synthetic PSNR 則只下降 0.0494 dB，且 SSIM 略升。亦即在後續選定的 2.5 權重下，加入 L2 約束並未帶來跨資料子集與跨指標皆一致的實質增益，支持其與既有 DCE 約束存在功能重疊的判斷。相較之下，權重 5.0 的含 fidelity 版本在 Real 與 Synthetic 的峰值 PSNR 分別高出 0.4584 與 0.4324 dB，顯示該損失的影響仍可能與直方圖損失強度及收斂路徑交互作用，因此不能將探索結果擴張為「L2 fidelity loss 在所有設定下皆無作用」。
+
+兩批實驗並非由相同初始化、相同資料順序所形成的配對重複實驗，且流程簡化時亦同時移除了未進入總損失的 inverse-image 輸出。因此，表~\ref{tab:fidelity-exploratory-comparison} 不能隔離 fidelity loss 的純粹因果效果。綜合既有損失的功能分析與前期結果，本研究將 L2 fidelity loss 視為在最終選定之 $\lambda_{\mathrm{HE}}=2.5$ 配置下未呈現穩定附加效益的冗餘約束，故後續予以移除。此決策可避免「使輸出接近原始低光輸入」與「提高曝光並擴展亮度分布」兩個目標形成不必要的競爭，同時使正式訓練目標更為精簡。此處的「冗餘」是針對本研究最終配置與現有探索證據而言，而非宣稱 L2 fidelity loss 對所有低光增強模型皆無效；若要確認其獨立因果作用，仍需固定亂數種子與其餘程式，只切換 fidelity loss 並進行多次重複訓練。
+
+在移除 fidelity loss 與未使用的 inverse-image 輸出後，最終訓練版本另行比較 2.5 與 5.0；如第三章所述，2.5 在 LOL-V2 Real 與 Synthetic 的最佳 PSNR 均高於 5.0，故正式 E 組固定採用 $\lambda_{\mathrm{HE}}=2.5$。換言之，早期三組實驗用來縮小候選範圍與檢查流程簡化的可行性，最終兩組比較則用來確認正式設定；兩個階段不共用模型權重，也不直接合併為正式消融結果。
+
+\section{正式消融實驗}\label{exp:ablation}
+
+為分離混合卷積與直方圖損失的影響，本研究設計表~\ref{tab:ablation-results} 所示五組實驗。A 與 D 使用全標準卷積，B 使用全深度可分離卷積，C 與 E 使用混合卷積；D 與 E 加入 $\mathcal{L}_{\mathrm{HE}}$。所有組別均使用 Epoch 105，並在 LOL-V2 Real 上評估，以比較相同訓練進度下的跨域泛化能力。
+
+\begin{table}[!htb]
+\centering
+\caption{固定 Epoch 105 之 LOL-V2 Real 消融實驗}\label{tab:ablation-results}
+\small
+\begin{tabular}{@{}clccr@{}}
+\toprule
+組別 & 架構 & $\mathcal{L}_{\mathrm{HE}}$ & PSNR (dB) & 參數量 \\
+\midrule
+A & 全標準卷積 & 否 & 9.9620 & 79,416 \\
+B & 全深度可分離卷積 & 否 & 8.1368 & 11,926 \\
+C & 混合卷積 & 否 & 9.9227 & 24,312 \\
+D & 全標準卷積 & 是 & 8.0784 & 79,416 \\
+E & 混合卷積 & 是 & \textbf{18.5580} & 24,312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+比較 A 與 C，混合卷積將參數量降低 $69.4\%$，而 PSNR 僅下降 0.0393 dB，顯示中間五層可被大幅壓縮而不明顯犧牲同一訓練進度下的跨域品質。相較之下，B 組將首尾層一併替換為深度可分離卷積後，PSNR 降至 8.1368 dB，支持輸入跨通道融合與 24 通道曲線輸出不宜過度壓縮。
+
+A 與 C 的比較是評估混合卷積最直接的一組控制：兩者皆不使用 $\mathcal{L}_{\mathrm{HE}}$，訓練資料、epoch 與其餘損失相同。C 組只保留 A 組約 $30.6\%$ 的參數，PSNR 差距卻只有 0.0393 dB，說明中間層存在明顯參數冗餘。B 組則同時改變首層與末層的卷積類型，因此其結果只能支持「全面 DSConv 配置在此訓練流程下較難收斂」，不能單獨證明下降完全由首層或末層其中之一造成。若要分離兩者影響，未來仍需增加只替換首層或只替換末層的額外組別。
+
+在 Epoch 105，D 組單獨將 $\mathcal{L}_{\mathrm{HE}}$ 加入全標準卷積後並未提升 PSNR，表示直方圖分布目標與像素重建指標之間可能存在競爭，且不同架構的收斂速度並不相同。然而 E 組將混合卷積與 $\mathcal{L}_{\mathrm{HE}}$ 結合後達到 18.5580 dB，明顯高於其他四組。此結果不代表每個元件單獨使用時必然提升，而是說明兩者在最終配置中產生互補效果：混合架構保留必要的跨通道表達能力，直方圖損失則提供強烈的亮度分布約束。
+
+由於 D 組在 Epoch 105 低於 A 組，本文不使用「加入 $\mathcal{L}_{\mathrm{HE}}$ 必然提升」的敘述。較合理的解讀是架構與損失之間存在交互作用：E 組在固定訓練進度下表現最佳，但目前實驗無法判定原因是混合架構改變最佳化路徑、不同模型容量改變損失平衡，或兩者共同造成。要將「加速收斂」提升為確定結論，仍需比較 A--E 各組的完整 loss 與 PSNR 曲線、重複多個亂數種子，並報告平均值與標準差。
+
+圖~\ref{fig:ablation-qualitative} 以同一張 LOL-V2 Real 影像呈現五組消融設定。A 與 C 的輸出視覺上相近，呼應兩者 PSNR 僅相差 0.0393 dB；B 與 D 在 Epoch 105 仍呈現明顯曝光不足。完整配置 E 則恢復較多暗部細節與整體亮度，與其定量結果一致。
+
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter5/ablation_a.png}
+    \caption{A：全標準卷積，無 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter5/ablation_b.png}
+    \caption{B：全深度可分離卷積，無 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter5/ablation_c.png}
+    \caption{C：混合卷積，無 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}
+
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter5/ablation_d.png}
+    \caption{D：全標準卷積，含 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.31\linewidth}
+    \includegraphics[width=\linewidth]{figures/chapter5/ablation_e.png}
+    \caption{E：混合卷積，含 $\mathcal{L}_{\mathrm{HE}}$}
+\end{subfigure}
+\caption[消融質化結果]{固定 Epoch 105 時，五組消融設定於同一張 LOL-V2 Real 測試影像上的增強結果。}\label{fig:ablation-qualitative}
+\end{figure}
+\FloatBarrier
+
+\section{模型效率分析}\label{exp:efficiency}
+
+表~\ref{tab:efficiency-results} 的 MACs 以 THOP~\cite{thop} 及 $256\times256$ 輸入計算，執行時間則以 $600\times400$ 輸入測量。GPU 先 warm-up 100 次，再執行 500 次取平均；CPU 執行時間以 10 次 warm-up 與 50 次測量取得。THOP 回傳的是 multiply--accumulate operations；本文因此將原先統稱為 FLOPs 的 5.190G、748.356M 與 1.564G 改以 MACs 標示。此統一只修正計算量單位名稱，不影響各架構間的比例。
+
+\begin{table}[!htb]
+\centering
+\caption{不同卷積架構之效率比較}\label{tab:efficiency-results}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+架構 & 參數量 & MACs & GPU (ms) & GPU FPS & CPU (ms) \\
+\midrule
+全標準卷積 & 79,416 & 5.190G & \textbf{16.016} & \textbf{62.4} & \textbf{161.921} \\
+全深度可分離卷積 & 11,926 & 748.356M & 16.653 & 60.0 & 164.986 \\
+混合卷積 & 24,312 & 1.564G & 16.694 & 59.9 & 162.185 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+混合卷積相較全標準卷積減少約 $69.9\%$ MACs，與參數量下降幅度一致。然而 GPU 平均時間由 16.016 ms 增至 16.694 ms，未呈現理論運算量所預期的加速；CPU 時間則分別為 161.921 ms 與 162.185 ms，兩者幾乎相同。此結果與既有研究指出的「理論運算量不必然等同實際延遲」現象一致；實際速度除乘加次數外，亦會受到記憶體存取、算子實作與目標平台特性的影響~\cite{ma2018shufflenetv2,chen2023fasternet}。因此，本實驗只能確認 MACs 降低未轉化為 RTX 3050 Ti 上的延遲優勢；其原因可能與 depthwise/group convolution 的記憶體存取效率及多個小型 kernel 的啟動與排程開銷有關，但現有量測尚不能分離各項成本的個別貢獻。
+
+從理論運算量看，混合架構只需全標準卷積約 $30.1\%$ 的 MACs，全深度可分離卷積則約為 $14.4\%$。然而，三者 GPU FPS 均落在約 60--63，全標準卷積在本次量測中略快；CPU 時間亦沒有隨 MACs 等比例下降。這表示此模型規模下的延遲不只取決於乘加次數，框架呼叫、記憶體搬移與 depthwise/group convolution kernel 的硬體利用率亦可能影響結果。
+
+為補充 A--E 架構內部比較，表~\ref{tab:cross-method-efficiency} 另以相同程式環境比較三個公開模型與 DSC-DCE+。所有方法均採 batch size 1、FP32、PyTorch eager mode 與 $600\times400$ runtime 輸入；GPU 在 warm-up 100 次後量測 500 次，並分成五個區塊計算平均值與區塊間標準差。此表只統計 inference-only forward，不包含影像讀取、CPU 至 GPU 傳輸、存檔及品質指標計算。SCI 依其公開實作只保留測試階段的 EnhanceNetwork，故參數量為 258。
+
+\begin{table}[!htb]
+\centering
+\caption{公開模型與 DSC-DCE+ 之同平台 GPU 效率比較}\label{tab:cross-method-efficiency}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+方法 & 參數量 & MACs ($256^2$) & GPU (ms) & GPU FPS \\
+\midrule
+Zero-DCE & 79,416 & 5.190G & $16.169\pm0.004$ & 61.85 \\
+Zero-DCE++ & 10,561 & 660.275M & $15.825\pm0.016$ & 63.19 \\
+SCI & \textbf{258} & \textbf{34.996M} & $\mathbf{7.787\pm0.085}$ & \textbf{128.42} \\
+DSC-DCE+ & 24,312 & 1.564G & $16.795\pm0.315$ & 59.54 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+同平台結果顯示，SCI 因推論網路極小，在本次 GPU 測試中取得最低延遲；Zero-DCE、Zero-DCE++ 與 DSC-DCE+ 則均約為 16 ms。DSC-DCE+ 相較 Zero-DCE 減少 $69.4\%$ 參數與 $69.9\%$ MACs，但 GPU 延遲略高約 $3.9\%$；因此本文不宣稱其推論速度優於公開方法。其定位是在保留 24 通道獨立曲線輸出及取得主要跨域品質結果的同時，降低相較全標準卷積模型的參數量與理論乘加次數。跨方法 CPU 數據未納入本表，原因是該輪量測中架構近似的 Zero-DCE 與 A 組出現明顯不一致，尚不足以形成可靠的跨方法 CPU 排名。
+
+效率表只代表 NVIDIA RTX 3050 Ti Laptop GPU、PyTorch 2.5.1、CUDA 12.1、batch size 1 與指定輸入尺寸下的平均延遲。由於不同平台的記憶體階層、算子核心與推論引擎不同，結果不能直接外推至手機、嵌入式 GPU 或專用 NPU~\cite{ma2018shufflenetv2}。表中也未量測功耗、峰值記憶體與模型載入時間，因此「輕量化」在本研究主要指參數量與理論 MACs，而不是已完成所有部署面向的驗證。實際部署仍需透過 ONNX 或 TensorRT 等推論引擎檢查算子融合與群組卷積支援程度。
+
+\section{本章小結}
+
+本章結果顯示，在不使用直方圖損失時，混合卷積 C 組以 24,312 個參數取得與全標準卷積 A 組近似的 LOL-V2 Real PSNR，支持只壓縮中間五層的設計。全深度可分離卷積 B 組與全標準卷積搭配直方圖損失的 D 組在固定 Epoch 105 下均未取得改善；完整 E 組則達到五組中最高的 18.5580 dB，顯示架構與損失在本研究設定下具有交互作用。效率量測進一步指出，混合卷積雖減少約七成參數與 MACs，卻未在 RTX 3050 Ti 上形成延遲優勢；跨方法比較亦顯示 SCI 的 GPU 延遲最低。因此，本研究的輕量化收益主要體現在模型大小與理論乘加次數，而非相較所有公開方法皆具有速度優勢。

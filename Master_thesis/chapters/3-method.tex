@@ -1,0 +1,292 @@
+\chapter{Methodology: 基於可微分直方圖均衡之輕量化低光影像增強模型}\label{chapter:method}
+
+本章說明所提出之 DSC-DCE+（Depthwise-Separable-Convolution Deep Curve Estimation Plus）低光影像增強模型。此方法延續 Zero-DCE 將低光增強轉化為逐像素曲線估計的概念\cite{guo2020zerodce}，但以混合式深度可分離卷積降低模型複雜度，並加入可微分直方圖均衡化損失，使模型在不使用成對正常光影像作為監督訊號的情況下，同時學習亮度調整、色彩平衡、局部結構保持與亮度分布擴展。
+
+\section{問題定義與曲線增強模型}\label{met:problem}
+
+令低光輸入影像為
+\begin{equation}
+    \mathbf{x}\in{[0,1]}^{3\times H\times W},
+\end{equation}
+其中 $H$、$W$ 分別代表影像高度與寬度。目標是學習參數為 $\theta$ 的映射函數 $f_{\theta}$，產生增強影像 $\hat{\mathbf{y}}=f_{\theta}(\mathbf{x})$。本研究採零參考學習設定，訓練時只讀取低光影像，不以其成對正常光影像計算重建損失。
+
+依循 Zero-DCE 的逐像素高階曲線設計\cite{guo2020zerodce}，網路輸出八組 RGB 曲線參數圖。為與實作一致，令初始影像 $\hat{\mathbf{y}}^{(0)}=\mathbf{x}+\varepsilon$，其中 $\varepsilon=10^{-6}$ 用以避免全黑像素造成數值問題；第 $t$ 次增強定義為
+\begin{equation}
+    \hat{\mathbf{y}}^{(t)}
+    =\hat{\mathbf{y}}^{(t-1)}
+    +\mathbf{r}^{(t)}\odot
+    \left[{\left(\hat{\mathbf{y}}^{(t-1)}\right)}^2
+    -\hat{\mathbf{y}}^{(t-1)}\right],
+    \quad t=1,\ldots,8,
+    \label{eq:curve-iteration}
+\end{equation}
+其中 $\odot$ 表示逐元素相乘，$\mathbf{r}^{(t)}\in{[-1,1]}^{3\times H\times W}$ 為第 $t$ 次迭代的曲線參數。式~\eqref{eq:curve-iteration} 與 Zero-DCE 常用形式僅差一個參數符號方向，可令 $\mathbf{A}^{(t)}=-\mathbf{r}^{(t)}$ 相互轉換。八次迭代分別使用獨立的三通道參數圖，因此模型輸出共包含 $8\times3=24$ 個通道。
+
+\section{混合式輕量化曲線估計網路}\label{met:architecture}
+
+\subsection{深度可分離卷積}
+
+深度可分離卷積將標準卷積拆分為逐通道卷積（depthwise convolution）與 $1\times1$ 逐點卷積（pointwise convolution），是 MobileNet 等輕量化網路的核心運算\cite{howard2017mobilenets}。忽略偏置項時，核大小為 $k\times k$、輸入通道數為 $C_{\mathrm{in}}$、輸出通道數為 $C_{\mathrm{out}}$ 的標準卷積參數量為
+\begin{equation}
+    N_{\mathrm{std}}=k^2 C_{\mathrm{in}}C_{\mathrm{out}},
+\end{equation}
+而深度可分離卷積的參數量為
+\begin{equation}
+    N_{\mathrm{ds}}=k^2 C_{\mathrm{in}}+C_{\mathrm{in}}C_{\mathrm{out}}.
+\end{equation}
+以 $k=3$ 且 $C_{\mathrm{in}}=C_{\mathrm{out}}=32$ 為例，標準卷積需要 $9{,}216$ 個權重，深度可分離卷積僅需 $1{,}312$ 個權重，理論上減少約 $85.8\%$。
+
+\subsection{七層混合卷積架構}
+
+所提出網路由七個卷積層構成，並保留 Zero-DCE 的 skip connection，以通道串接方式融合淺層與深層特徵。網路全程維持相同空間解析度，不包含 pooling、下採樣、上採樣或編解碼器結構。第一層與輸出層使用標準卷積，中間五層使用深度可分離卷積。第一層負責由 RGB 輸入建立初始跨通道表示；若直接以逐通道卷積處理三個輸入通道，初始空間特徵與色彩關係容易受到限制。輸出層則需同時整合淺層與深層特徵，並產生 24 個彼此獨立的曲線參數通道，因此同樣保留標準卷積。
+
+圖~\ref{fig:hybrid-convolution-comparison} 依口試簡報中的架構比較重新整理三種卷積配置。Zero-DCE 的七層皆使用標準卷積；Zero-DCE++ 將各層改為深度可分離卷積，並將輸出縮減為 3 通道；本研究則只替換中間五層，保留首層標準卷積與末層 24 通道標準卷積。
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.96\linewidth]{figures/chapter3/hybrid_convolution_comparison.png}
+    \caption[三種曲線估計網路之卷積配置比較]{Zero-DCE、DSC-DCE+ 與 Zero-DCE++ 的卷積配置及參數量比較。圖中僅呈現各層卷積類型；DSC-DCE+ 的 skip connection 詳見式~\eqref{eq:network-forward}。}\label{fig:hybrid-convolution-comparison}
+\end{figure}
+\FloatBarrier
+
+令第 $i$ 層特徵為 $\mathbf{z}_i$，網路前向傳播可表示為
+\begin{align}
+    \mathbf{z}_1 &= \delta\!\left(\operatorname{Conv}_{3\times3}(\mathbf{x})\right),\\
+    \mathbf{z}_i &= \delta\!\left(\operatorname{DSConv}_{3\times3}(\mathbf{z}_{i-1})\right),
+    \quad i=2,3,4,\\
+    \mathbf{z}_5 &= \delta\!\left(\operatorname{DSConv}_{3\times3}
+    ([\mathbf{z}_3,\mathbf{z}_4])\right),\\
+    \mathbf{z}_6 &= \delta\!\left(\operatorname{DSConv}_{3\times3}
+    ([\mathbf{z}_2,\mathbf{z}_5])\right),\\
+    \mathbf{R} &= \tanh\!\left(\operatorname{Conv}_{3\times3}
+    ([\mathbf{z}_1,\mathbf{z}_6])\right),
+    \label{eq:network-forward}
+\end{align}
+其中 $[\cdot,\cdot]$ 表示通道維度串接，$\delta$ 為 ReLU，$\mathbf{R}\in{[-1,1]}^{24\times H\times W}$ 再依通道切分為式~\eqref{eq:curve-iteration} 所需的八組曲線參數。
+
+完整層級設定如表~\ref{tab:network} 所示。所有卷積步長皆為 1，$3\times3$ 卷積使用一個像素的 padding，因此輸入與輸出維持相同空間解析度。
+
+\begin{table}[!htb]
+\centering
+\caption{DSC-DCE+ 曲線估計網路結構}\label{tab:network}
+\small
+\begin{tabularx}{\linewidth}{@{}l l X c c c@{}}
+\toprule
+層級 & 功能 & 運算 & 輸入通道 & 輸出通道 & 激活函數 \\
+\midrule
+\texttt{e\_conv1} & 初始特徵 & 標準 $3\times3$ 卷積 & 3 & 32 & ReLU \\
+\texttt{e\_conv2} & 特徵轉換 & 深度可分離卷積 & 32 & 32 & ReLU \\
+\texttt{e\_conv3} & 特徵轉換 & 深度可分離卷積 & 32 & 32 & ReLU \\
+\texttt{e\_conv4} & 特徵轉換 & 深度可分離卷積 & 32 & 32 & ReLU \\
+\texttt{e\_conv5} & 特徵聚合 & $[\mathbf{z}_3,\mathbf{z}_4]$ 後深度可分離卷積 & 64 & 32 & ReLU \\
+\texttt{e\_conv6} & 特徵聚合 & $[\mathbf{z}_2,\mathbf{z}_5]$ 後深度可分離卷積 & 64 & 32 & ReLU \\
+\texttt{e\_conv7} & 曲線輸出 & $[\mathbf{z}_1,\mathbf{z}_6]$ 後標準卷積 & 64 & 24 & Tanh \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+表~\ref{tab:architecture-params} 比較三種消融架構的可訓練參數量。混合卷積架構保留 24 通道輸出，共有 24,312 個參數，相較全標準卷積減少 $69.4\%$；全深度可分離卷積雖可進一步降至 11,926 個參數，但其首尾層的跨通道建模能力也同時受到壓縮。
+
+\begin{table}[!htb]
+\centering
+\caption{不同卷積配置的模型參數量}\label{tab:architecture-params}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+架構 & 首尾卷積 & 中間卷積 & 參數量 \\
+\midrule
+全標準卷積 & 標準卷積 & 標準卷積 & 79,416 \\
+全深度可分離卷積 & 深度可分離卷積 & 深度可分離卷積 & 11,926 \\
+混合卷積（本研究） & 標準卷積 & 深度可分離卷積 & 24,312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{可微分直方圖均衡化損失}\label{met:he-loss}
+
+傳統直方圖計數與均衡化包含離散分箱操作，無法直接透過反向傳播更新網路。既有研究顯示，直方圖均衡化先驗可為無監督低光增強提供亮度與紋理資訊\cite{zhang2021hep}，而軟式直方圖亦可建立可微分的分布損失\cite{avi2023differentiablehistogram}。本研究因此以高斯核密度估計建立可微分亮度直方圖，並將其與均勻分布的差異作為訓練約束。
+
+首先將增強影像的 RGB 通道平均為灰階亮度 $q_i\in[0,1]$，其中 $i$ 表示像素索引。令直方圖分箱數 $K=256$，第 $j$ 個分箱中心為 $c_j=(j-1)/(K-1)$，高斯核寬度為 $\sigma=0.01$。未正規化的軟式直方圖為
+\begin{equation}
+    h_j=\sum_i \exp\left[-\frac{{(q_i-c_j)}^2}{2\sigma^2}\right],
+    \quad j=1,\ldots,K.
+    \label{eq:soft-histogram}
+\end{equation}
+正規化後的機率分布為
+\begin{equation}
+    p_j=\frac{h_j}{\sum_{k=1}^{K}h_k+\varepsilon}.
+\end{equation}
+為鼓勵亮度值使用較完整的動態範圍，目標分布設定為 $u_j=1/K$，並以
+\begin{equation}
+    \mathcal{L}_{\mathrm{HE}}
+    =D_{\mathrm{KL}}(\mathbf{u}\Vert\mathbf{p})
+    =\sum_{j=1}^{K}u_j\log\frac{u_j}{p_j+\varepsilon}
+    \label{eq:he-loss}
+\end{equation}
+衡量均勻目標分布與預測亮度分布之差異。各符號與超參數定義如下：
+
+\begin{description}[leftmargin=4.8em,labelwidth=4.2em,style=multiline]
+    \item[$q_i$] 第 $i$ 個像素的亮度值，由增強影像三個 RGB 通道取平均取得，範圍為 $[0,1]$。
+    \item[$i$] 像素索引；每張影像共有 $N=H\times W$ 個亮度樣本。
+    \item[$K$] 軟式直方圖的分箱數，本研究設定為 256，使其對應 8-bit 影像的 256 個亮度階。
+    \item[$c_j$] 第 $j$ 個分箱中心，依 $c_j=(j-1)/(K-1)$ 均勻分布於 $[0,1]$。
+    \item[$\sigma$] 高斯核寬度，本研究設定為 0.01。數值越小，像素權重越集中於鄰近分箱；數值越大，分配越平滑，但可能弱化亮度分布的局部差異。
+    \item[$h_j$] 第 $j$ 個分箱的未正規化軟計數。每個像素會依其與 $c_j$ 的距離提供連續權重，而不是只被指定至單一分箱。
+    \item[$p_j$] 將所有 $h_j$ 正規化後得到的預測亮度機率，滿足 $\sum_j p_j\approx1$。
+    \item[$u_j$] 均勻目標分布，本研究令 $u_j=1/K$，表示各亮度區間具有相同的目標機率。
+    \item[$\varepsilon$] 數值穩定常數，設定為 $10^{-6}$，用於避免分母為零及計算 $\log 0$。
+    \item[$D_{\mathrm{KL}}(\mathbf{u}\Vert\mathbf{p})$] 均勻目標相對於預測分布的 KL divergence。程式中的 \texttt{kl\_div(log(p), u)} 即對應此方向，會對 $p_j$ 過低的亮度區間施加較大懲罰。
+\end{description}
+
+此設計不直接執行傳統直方圖均衡化，而是將均衡化概念轉化為可微分的訓練目標，使曲線估計網路能自行決定空間位置相關的增強程度。
+
+\subsection{與既有可微分直方圖方法之差異}
+
+Zero-EACE 使用兩個 sigmoid 函數之差近似傳統箱型分箱，並以最大化 Shannon entropy 鼓勵亮度分布擴展\cite{wu2024zeroeace}。本研究則採用高斯核密度估計：每個像素會依其與所有分箱中心的距離，對各分箱提供連續權重。此機制可解讀為軟式隸屬度，而非將像素硬性指定至單一分箱。當 $\sigma=0.01$ 時，主要梯度集中於鄰近分箱，但整個估計過程仍保持連續可微分。
+
+兩者的最佳化目標亦不相同。Zero-EACE 直接提高預測分布的 entropy；本研究明確設定均勻目標 $\mathbf{u}$，並最小化 $D_{\mathrm{KL}}(\mathbf{u}\Vert\mathbf{p})$。此方向會對預測機率過低的亮度區間施加較大懲罰，因此能直接鼓勵模型使用原先缺乏像素的亮度範圍。這項設計同時也可能造成過度均勻化，故第四章將透過 epoch 曲線與 NIQE 討論其取捨。
+
+\section{零參考複合損失函數}\label{met:objective}
+
+除可微分直方圖均衡化損失外，本研究使用 Zero-DCE 類方法常見的空間一致性、色彩恆常性、曝光控制與曲線平滑損失\cite{guo2020zerodce}。所有損失皆可由輸入低光影像、增強結果或曲線參數直接計算。
+
+以下依序說明各項損失的圖示、數學定義、符號意義與實際功能。圖示整理自口試簡報，用於說明作用區域與最佳化概念；實際計算以公式及程式實作為準。本研究保留上述四項約束，並額外加入式~\eqref{eq:he-loss} 的可微分直方圖均衡化損失。
+
+\subsection{空間一致性損失}
+
+空間一致性損失的目的不是要求增強影像維持原始絕對亮度，而是保留相鄰區域之間的相對明暗關係。如圖~\ref{fig:loss-spatial-detail} 所示，輸入與增強影像會先轉為單通道亮度，再以 $4\times4$ 平均池化取得每個局部區塊的平均亮度。接著將中心區域 $i$ 分別與左、右、上、下四個相鄰區域 $j\in\Omega(i)$ 比較。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/chapter3/loss_spatial_scene.jpg}
+    \caption[空間一致性損失之區域關係]{空間一致性損失之區域關係。左側為低光輸入，右側為增強影像；藍色區塊代表中心區域，黃色區塊代表四個相鄰區域。}\label{fig:loss-spatial-detail}
+\end{figure}
+
+令 $X_i$ 與 $Y_i$ 分別表示輸入影像與增強影像經 $4\times4$ 平均池化後，第 $i$ 個局部區域的平均亮度，則空間一致性損失為
+\begin{equation}
+    \mathcal{L}_{\mathrm{spa}}
+    =\frac{1}{K}\sum_{i=1}^{K}
+    \sum_{j\in\Omega(i)}
+    \left|(Y_i-Y_j)-(X_i-X_j)\right|^2.
+\end{equation}
+
+\begin{description}[leftmargin=4.8em,labelwidth=4.2em,style=multiline]
+    \item[$\mathbf{x}$] 輸入低光 RGB 影像。
+    \item[$\hat{\mathbf{y}}$] 經八次曲線迭代後的增強 RGB 影像。
+    \item[$X_i,X_j$] 輸入影像中，第 $i$ 個中心區域與其第 $j$ 個相鄰區域的平均亮度。
+    \item[$Y_i,Y_j$] 增強影像中，與 $X_i$、$X_j$ 相同位置之局部區域平均亮度。
+    \item[$i$] 平均池化後亮度圖中的中心區域索引。
+    \item[$\Omega(i)$] 區域 $i$ 的四鄰域集合，包含左、右、上與下相鄰區域。
+    \item[$j$] $\Omega(i)$ 中的相鄰區域索引。
+    \item[$K$] 平均池化後的局部區域總數；若 $H$、$W$ 可被 4 整除，則 $K=(H/4)(W/4)$。
+    \item[$4\times4$ AvgPool] 先對 RGB 通道取平均，再以核大小與步長皆為 4 的平均池化取得局部平均亮度。此步驟才是區域表示的核心。
+\end{description}
+
+式中 $(X_i-X_j)$ 與 $(Y_i-Y_j)$ 分別代表增強前後兩個相鄰區域的亮度差。當輸入中某區域比鄰近區域亮時，此損失鼓勵增強後仍保留相同的相對關係，因此可降低邊緣反轉、局部亮度跳變與結構扭曲。由於它只比較區域間的相對差值，模型仍可整體提高影像亮度。程式中的四方向相減僅是計算上述鄰域差異的實作方式，不是額外的可學習濾波器。
+
+\subsection{色彩恆常性損失}
+
+色彩恆常性損失依循 Gray-World 假設：在包含足夠多樣色彩的影像中，三個感光通道的全域平均值應趨近一致。如圖~\ref{fig:loss-color-detail} 所示，此損失不直接修改單一像素，而是從整張增強影像的 RGB 平均值衡量整體色偏。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.46\linewidth]{figures/chapter3/loss_color.png}
+    \caption[色彩恆常性損失之 RGB 通道關係]{色彩恆常性損失之 RGB 通道關係。三個通道的全域平均值會成對比較，以抑制單一通道過度偏移。}\label{fig:loss-color-detail}
+\end{figure}
+
+令 $\mu_r$、$\mu_g$、$\mu_b$ 為增強影像三個色彩通道的全域平均值：
+\begin{equation}
+    \mu_p=\frac{1}{HW}\sum_{h=1}^{H}\sum_{w=1}^{W}
+    \hat{y}_{p,h,w},
+    \qquad p\in\{r,g,b\}.
+\end{equation}
+色彩恆常性損失定義為
+\begin{equation}
+    \mathcal{L}_{\mathrm{col}}
+    =\sqrt{d_{rg}+d_{rb}+d_{gb}},
+    \qquad d_{pq}=|\mu_p-\mu_q|.
+\end{equation}
+
+\begin{description}[leftmargin=4.8em,labelwidth=4.2em,style=multiline]
+    \item[$p,q$] 色彩通道索引，成對組合為 $(r,g)$、$(r,b)$ 與 $(g,b)$。
+    \item[$\hat{y}_{p,h,w}$] 增強影像在通道 $p$、位置 $(h,w)$ 的像素值。
+    \item[$\mu_p$] 通道 $p$ 在整張影像上的平均強度。
+    \item[$d_{pq}$] 兩個通道平均值之絕對差；差值越大表示整體色偏越明顯。
+    \item[$\mathcal{L}_{\mathrm{col}}$] 三組通道差值總和的平方根。最小化此值會使 RGB 平均值彼此靠近，但不要求每個像素的三通道完全相同。
+\end{description}
+
+此項可避免增強曲線只強化特定通道而造成紅、綠或藍色色偏。其限制作用於全域平均，因此仍允許物體保留原有局部色彩。
+
+\subsection{曝光控制損失}
+
+曝光控制損失用於提供明確的亮度目標。如圖~\ref{fig:loss-exposure-detail} 所示，增強影像會被切分成互不重疊的 $16\times16$ 區域，並分別計算局部平均亮度。此作法比只限制整張影像的單一平均值更能避免部分區域仍然過暗。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.50\linewidth]{figures/chapter3/loss_exposure_scene.jpg}
+    \caption[曝光控制損失之局部區域]{曝光控制損失之局部區域。網格代表互不重疊的 $16\times16$ 區塊，$\bar{y}_m$ 為第 $m$ 個區塊的平均亮度。}\label{fig:loss-exposure-detail}
+\end{figure}
+
+將輸出影像三個通道取平均得到亮度圖後，令第 $m$ 個區域的平均亮度為 $\bar{y}_m$，則
+\begin{equation}
+    \mathcal{L}_{E}
+    =\frac{1}{M}\sum_{m=1}^{M}{(\bar{y}_m-E)}^2,
+    \qquad E=0.6.
+\end{equation}
+
+\begin{description}[leftmargin=4.8em,labelwidth=4.2em,style=multiline]
+    \item[$m$] 局部曝光區域索引。
+    \item[$M$] 互不重疊區域的總數；當尺寸可被 16 整除時，$M=(H/16)(W/16)$。
+    \item[$\bar{y}_m$] 第 $m$ 個 $16\times16$ 區域中，所有灰階亮度值的平均。
+    \item[$E$] well-exposedness 目標，本研究沿用 Zero-DCE 的設定 $E=0.6$。由於像素已正規化至 $[0,1]$，此值代表偏亮但尚未飽和的目標曝光。
+    \item[平方誤差] ${\bigl(\bar{y}_m-E\bigr)}^2$ 為局部平均亮度與目標值的平方誤差，會同時懲罰曝光不足與過度曝光。
+\end{description}
+
+最小化此損失會將各區域平均亮度推向 0.6，但其不直接要求區域內每個像素相同，因此紋理與局部對比主要由空間一致性損失共同維持。
+
+\subsection{曲線平滑損失}
+
+曲線平滑損失直接作用於網路預測的 24 通道曲線參數圖，而不是增強後的 RGB 影像。如圖~\ref{fig:loss-smoothness-detail} 所示，若相鄰位置的參數突然大幅改變，逐像素曲線可能產生亮度斷層或雜訊狀偽影，因此需限制水平與垂直方向的一階差分。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\linewidth]{figures/chapter3/loss_smoothness.png}
+    \caption[曲線平滑損失之作用概念]{曲線平滑損失之作用概念。最佳化會抑制曲線參數圖中的尖銳局部變化，使相鄰像素採用較連續的增強曲線。}\label{fig:loss-smoothness-detail}
+\end{figure}
+
+令批次中的曲線參數張量為 $\mathbf{R}\in\mathbb{R}^{B\times24\times H\times W}$，且每個元素經 Tanh 限制於 $[-1,1]$，則
+\begin{equation}
+    \mathcal{L}_{\mathrm{tv}}
+    =\frac{2}{B}\sum_{b=1}^{B}
+    \left(\|\nabla_h\mathbf{R}_b\|_2^2
+    +\|\nabla_v\mathbf{R}_b\|_2^2\right).
+\end{equation}
+
+\begin{description}[leftmargin=4.8em,labelwidth=4.2em,style=multiline]
+    \item[$B$] 訓練批次大小，本研究設定為 8。
+    \item[$b$] 批次中的影像索引。
+    \item[$\mathbf{R}_b$] 第 $b$ 張影像對應的 24 通道曲線參數圖；每三個通道形成一組 RGB 曲線，共對應八次增強迭代。
+    \item[$\nabla_h$] 水平方向的一階差分，實作為相鄰欄位參數相減。
+    \item[$\nabla_v$] 垂直方向的一階差分，實作為相鄰列參數相減。
+    \item[$\|\cdot\|_2^2$] 對所有通道與空間位置的平方差加總。
+    \item[$2/B$] 依批次大小正規化的比例係數，與原始 Zero-DCE 的 total variation 實作保持一致。
+\end{description}
+
+此項只要求參數圖在空間上連續，不限制八組曲線參數必須彼此相同，因此仍保留每次迭代的獨立調整能力。其主要功能是降低棋盤狀偽影、局部亮度斷裂與雜訊放大。
+
+\subsection{總訓練目標}
+
+最終訓練損失為
+\begin{equation}
+    \mathcal{L}_{\mathrm{total}}
+    =\mathcal{L}_{\mathrm{spa}}
+    +5\mathcal{L}_{\mathrm{col}}
+    +10\mathcal{L}_{E}
+    +200\mathcal{L}_{\mathrm{tv}}
+    +2.5\mathcal{L}_{\mathrm{HE}}.
+    \label{eq:total-loss}
+\end{equation}
+權重 $2.5$ 為消融實驗中表現最佳的 E 組設定。本論文後續所稱的 DSC-DCE+ 主模型，即為 E 組所使用的七層混合卷積架構與 $\lambda_{\mathrm{HE}}=2.5$ 之完整配置，並以 \texttt{train\_ablation.py} 的 \texttt{--model\_type E --use\_he} 流程訓練。由於式~\eqref{eq:total-loss} 不含成對正常光影像的重建項，因此模型即使使用 LOL-V1 的低光訓練影像，仍維持零參考訓練特性。
+
+\section{本章小結}
+
+本章提出以混合卷積與可微分直方圖均衡化損失為核心的 DSC-DCE+。混合架構在首尾層保留標準卷積，中間層採深度可分離卷積，以維持跨通道輸入建模及 24 通道獨立曲線輸出的能力；可微分直方圖損失則透過高斯軟分箱與 KL divergence，將亮度分布擴展納入端到端零參考訓練。下一章將由影像品質、消融實驗、運算效率及低光人臉偵測等面向驗證各設計的實際影響。

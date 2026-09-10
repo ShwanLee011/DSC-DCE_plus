@@ -80,9 +80,12 @@ def run_baseline_inference_lol1(baseline_name, project_root, test_dir, device):
         outputs = net(t)
         
         if isinstance(outputs, (list, tuple)):
-            enhanced = outputs[0]  # 不論 DCE / DCE++，index 0 都是增強圖
-        else:
-            enhanced = outputs
+            if baseline_name == "DCE":
+                enhanced = outputs[1]
+            elif baseline_name == "DCE2plus":
+                enhanced = outputs[0]
+            else:
+                enhanced = outputs
             
         enhanced = torch.clamp(enhanced, 0, 1)
         out_name = os.path.splitext(img_name)[0] + '.png'

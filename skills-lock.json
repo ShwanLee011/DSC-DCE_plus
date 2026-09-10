@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "finlab": {
+      "source": "koreal6803/finlab-ai",
+      "sourceType": "github",
+      "skillPath": "skills/finlab/SKILL.md",
+      "computedHash": "6dcb9efd94dcc7d64b03b6823fb5a4af7a3dd064f6d181a8bc837866f9150fdb"
+    }
+  }
+}

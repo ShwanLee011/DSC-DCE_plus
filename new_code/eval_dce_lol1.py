@@ -116,10 +116,11 @@ if __name__ == '__main__':
 
     # 🎯 鎖定對手 LOLv1 的結果資料夾
     baselines = {
-        "Zero-DCE": os.path.join(project_root, "result_baseline_DCE_LOLv1", "Epoch99"),
+        "Zero-DCE": os.path.join(project_root,  "result_baseline_DCE_LOLv1", "Epoch99"),
         "Zero-DCE++": os.path.join(project_root, "result_baseline_DCE2plus_LOLv1", "Epoch99"),
         "SCI": os.path.join(project_root, "result_SCI_LOL1", "Epoch99")
     }
+
 
     print("\n⏳ 載入 LPIPS / NIQE 模型組件...")
     lpips_model = lpips.LPIPS(net='alex').to(device)
