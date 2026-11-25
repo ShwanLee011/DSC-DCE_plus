@@ -132,8 +132,8 @@ if __name__ == '__main__':
     print(f"🔥 使用裝置: {device}")
 
     # DarkFace image 資料夾路徑（注意：資料夾名稱是 image，無 s）
-    #darkface_input = os.path.join(project_root, "DarkFace", "image")
-    darkface_input = os.path.join(project_root, "Myphoto")
+    darkface_input = os.path.join(project_root, "DarkFace", "image")
+    #darkface_input = os.path.join(project_root, "Myphoto")
     if not os.path.exists(darkface_input):
         print(f"❌ 找不到 DarkFace images 資料夾: {darkface_input}")
         print("   請確認路徑，或修改腳本中的 darkface_input")
@@ -147,7 +147,7 @@ if __name__ == '__main__':
     # 🎯 填入要跑的 snapshot 資料夾（絕對路徑）
     # ════════════════════════════════════════════════════════
     snapshot_dirs = [
-        r"D:\My_Master_Project\snapshot_ablation_20260602_210231_E_HE",
+        r"D:\My_Master_Project\new_code",
         # 繼續加...
     ]
     # ════════════════════════════════════════════════════════
@@ -166,8 +166,8 @@ if __name__ == '__main__':
             continue
 
         snapshot_name = os.path.basename(s_dir).replace("snapshot_", "")
-        #result_root   = os.path.join(project_root, "DarkFace",f"result_darkface_{snapshot_name}", f"CONF_{model.CONF_THRESHOLD}_full")
-        result_root   = os.path.join(project_root, "Myphoto",f"result_myphotocl_{snapshot_name}"  )
+        result_root   = os.path.join(project_root, "DarkFace",f"{snapshot_name}")
+        #result_root   = os.path.join(project_root, "Myphoto",f"result_myphotocl_{snapshot_name}"  )
         os.makedirs(result_root, exist_ok=True)
 
         print(f"\n{'='*57}")

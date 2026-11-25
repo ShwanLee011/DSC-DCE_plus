@@ -338,7 +338,7 @@ def find_enhanced_dir(darkface_root, key):
     """自動尋找各方法的增強結果資料夾（沿用 detect_darkface_compare.py 的邏輯）"""
     candidates = [
         os.path.join(darkface_root,
-                     "result_darkface_ablation_20260602_210231_E_HE", "Epoch105"),
+                     "result_darkface_ablation_20261024_HE", "Epoch48"),
         os.path.join(darkface_root, f"result_darkface_{key}"),
         os.path.join(darkface_root, f"result_darkface_{key}", "Epoch99"),
     ]
@@ -362,7 +362,14 @@ def find_enhanced_dir(darkface_root, key):
 # ⚠️ 這是這次 patch 唯一的功能性修改，其餘邏輯與你原本跑出正式數字的
 #    版本完全一致，不影響已經產生的 DETECTION_COMPARE_DSFD*.csv。
 METHODS = [
-    {
+            {'name':   'DSC-DCE+ (Ours)',
+             'key':    'new_1025',
+             'params': '24,312',
+             'train':  'LOL-V2',
+            },
+
+
+{
         'name':   'Zero-DCE',
         'key':    'DCE',
         'params': '79,416',
@@ -380,21 +387,17 @@ METHODS = [
         'params': '258 †',
         'train':  'unsupervised',
     },
-    {
-        'name':   'DSC-DCE+ (Ours)',
-        'key':    'ablation_20260602_210231_E_HE',
-        'params': '24,312',
-        'train':  'LOL-V1',
-    },
-]
+          ]
+METHODS_TO_RUN = None  # None = 全部跑；若只想跑特定幾個方法，改成 set(['DCE', 'SCI']) 這樣
+
 
 
 if __name__ == '__main__':
     args = parse_args()
 
-    darkface_root = os.path.join(project_root, "DarkFace")
-    original_dir  = os.path.join(darkface_root, "image")
-    output_root   = os.path.join(darkface_root, "detection_compare")
+    darkface_root = os.path.join(project_root, "Darkface")
+    original_dir  = os.path.join(darkface_root, "image")          # 大寫 F
+    output_root   = os.path.join(darkface_root, "detection_compare") # 獨立出來，不跟增強圖混在一起
     os.makedirs(output_root, exist_ok=True)
 
     if not os.path.exists(original_dir):
@@ -407,7 +410,25 @@ if __name__ == '__main__':
     detector = build_dsfd_detector(device)
 
     # ── 各方法的增強圖資料夾（沿用 module 層級的 METHODS 設定）───
-    methods = METHODS
+    if METHODS_TO_RUN is None:
+        methods = METHODS
+    else:
+        methods = [
+            m for m in METHODS
+            if m['name'] in METHODS_TO_RUN
+        ]
+
+        found_names = {m['name'] for m in methods}
+        missing_names = METHODS_TO_RUN - found_names
+
+        if missing_names:
+            raise ValueError(
+                f"找不到指定的模型設定：{sorted(missing_names)}"
+            )
+
+    print("本次測試模型：")
+    for m in methods:
+        print(f"  - {m['name']}")
 
     # ── 原始低光圖的 baseline ────────────────────────────────
     print(f"\n{'='*57}")
@@ -429,14 +450,18 @@ if __name__ == '__main__':
     }]
 
     all_per_image = {'filename': list(orig_per.keys()),
-                      'original': list(orig_per.values())}
-
+                      'Original': list(orig_per.values())}
+        
     # ── 各方法偵測 ─────────────────────────────────────────────
     for m in methods:
         print(f"\n{'='*57}")
-        print(f"🚀 {m['name']}")
+        print(f"{m['name']}")
 
-        enh_dir = find_enhanced_dir(darkface_root, m['key'])
+        if m['name'] == 'DSC-DCE+ (Ours)':
+            enh_dir = os.path.join(darkface_root, "new_1025", "Epoch48")
+        else:
+            enh_dir = find_enhanced_dir(darkface_root, m['key'])
+            
 
         if enh_dir is None or not os.path.exists(enh_dir):
             print(f"   ⚠️  找不到增強圖資料夾，跳過")

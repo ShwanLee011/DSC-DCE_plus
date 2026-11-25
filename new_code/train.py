@@ -40,8 +40,8 @@ def train(args):
     DCE_net = model.enhance_net_nosci().to(device)
 
     # 接關功能（需要時把 resume_weights 填入 .pth 路徑）
-    start_epoch    = 0
-    resume_weights = ""   # ← 例："snapshot_20260521_211408_7L_HE2.5/Epoch100.pth"
+    start_epoch    = 50
+    resume_weights = "D:\My_Master_Project\snapshot_20261014_090700_HE2.5_lol2\Epoch50.pth"   # ← 例："snapshot_20260521_211408_7L_HE2.5/Epoch100.pth"
     if resume_weights and os.path.exists(resume_weights):
         DCE_net.load_state_dict(torch.load(resume_weights, map_location=device))
         m = re.search(r'Epoch(\d+)', os.path.basename(resume_weights))

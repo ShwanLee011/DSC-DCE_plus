@@ -55,13 +55,13 @@ def train(args):
     # ── 1. 路徑與接關狀態設定 ─────────────────────────────────
     script_dir   = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(script_dir)
-    train_images_path = os.path.join(project_root, "data", "train")
+    train_images_path = os.path.join(project_root, "LOLv2", "Train")
     
     current_time = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     he_tag       = "HE" if args.use_he else "noHE"
     exp_tag      = f"{args.model_type.upper()}_{he_tag}"
 
-    start_epoch = 0
+    start_epoch = 47
     if args.resume_dir and args.resume_epoch > 0:
         # 啟動接關模式
         snapshots_folder = os.path.join(project_root, args.resume_dir)
@@ -194,11 +194,11 @@ if __name__ == '__main__':
     parser.add_argument('--gpu_id',           type=str,   default="0")
     parser.add_argument('--lr',               type=float, default=0.0001)
     parser.add_argument('--weight_decay',     type=float, default=0.0001)
-    parser.add_argument('--num_epochs',       type=int,   default=200)
+    parser.add_argument('--num_epochs',       type=int,   default=48)
     parser.add_argument('--train_batch_size', type=int,   default=8)
     parser.add_argument('--num_workers',      type=int,   default=2)
     parser.add_argument('--display_iter',     type=int,   default=10)
-    parser.add_argument('--snapshot_iter',    type=int,   default=5)
+    parser.add_argument('--snapshot_iter',    type=int,   default=1)
     args = parser.parse_args()
     
     train(args)

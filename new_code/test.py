@@ -9,7 +9,7 @@ import re
 import argparse
 
 script_dir   = os.path.dirname(os.path.abspath(__file__))
-project_root = script_dir          # ← script 與 data/ 同層
+project_root = os.path.dirname(script_dir)   # new_code 的上一層才是 My_Master_Project       # ← script 與 data/ 同層
 sys.path.append(script_dir)
 
 
@@ -66,19 +66,18 @@ if __name__ == '__main__':
     parser.add_argument('--snapshot_folder', type=str, required=True,
                         help="snapshot 資料夾名稱（相對於專案根目錄）")
     parser.add_argument('--test_dir', type=str, default="",
-                        help="測試圖片路徑，預設 data/test_data")
+                    help="測試圖片路徑，留空則使用預設 data/test_data")
     parser.add_argument('--step', type=int, default=1,
                         help="每隔幾個 Epoch 測一次")
     args = parser.parse_args()
 
     device       = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     snapshot_dir = os.path.join(project_root, args.snapshot_folder)
-    test_dir     = (args.test_dir if args.test_dir
-                    else os.path.join(project_root, "data", "test_data"))
+    test_dir = args.test_dir if args.test_dir else os.path.join(project_root, "data", "test_data")
 
     # result 資料夾：把 snapshot 換成 result
     result_dir = os.path.join(project_root,
-                              args.snapshot_folder.replace("snapshot", "result_lolv2"))
+                              args.snapshot_folder.replace("snapshot", "result_lolv1"))
 
     start_epoch, end_epoch = get_epoch_range(snapshot_dir)
     if start_epoch is None:

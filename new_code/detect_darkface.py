@@ -275,17 +275,15 @@ if __name__ == '__main__':
     # 🎯 設定路徑
     # ════════════════════════════════════════════════════════
     # 原始低光圖（DarkFace/image/，注意無 s）
-    #original_dir = os.path.join(project_root, "DarkFace", "image")
-    original_dir = os.path.join(project_root, "Myphoto")
+    original_dir = os.path.join(project_root, "DarkFace", "image")
+    #original_dir = os.path.join(project_root, "Myphoto")
 
 
     # 增強後的圖（test_darkface.py 的輸出，選最佳 Epoch）
     # 修改成你實際的路徑
-    enhanced_dir = os.path.join(project_root, "DarkFace","result_darkface_ablation_20260602_210231_E_HE","Epoch105")   # ← 填你的最佳 Epoch
-    #enhanced_dir = os.path.join(project_root, "result_myphoto_20260602_210231_E_HE")
+    enhanced_dir = os.path.join(project_root, "DarkFace","new_1025","Epoch48")   # ← 填你的最佳 Epoch
     # 視覺化和報表的輸出資料夾
-    output_root = os.path.join(project_root, "Myphoto","detection_result_Epoch105", f"CONF_{CONF_THRESHOLD}_full")
-    #output_root = os.path.join(project_root, "result_myphoto_20260602_210231_E_HE")
+    output_root = os.path.join(project_root, "Myphoto","detection_result_Epoch48", f"CONF_{CONF_THRESHOLD}_full")
     # ════════════════════════════════════════════════════════
 
     # max_images=200 先跑 200 張確認結果，全跑改成 None

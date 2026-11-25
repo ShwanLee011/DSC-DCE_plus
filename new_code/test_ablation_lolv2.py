@@ -101,11 +101,11 @@ if __name__ == '__main__':
     
     # ── 各消融組設定 ──────────────────────────────────────
     ablation_configs = [
-        ('A', os.path.join(project_root, "snapshot_ablation_20260602_151245_A_noHE")),
-        ('B', os.path.join(project_root, "snapshot_ablation_20260602_160039_B_noHE")),
-        ('C', os.path.join(project_root, "snapshot_ablation_20260602_164918_C_noHE")),
-        ('D', os.path.join(project_root, "snapshot_ablation_20260602_202202_D_HE")),
-        ('E', os.path.join(project_root, "snapshot_ablation_20260602_210231_E_HE")),
+        ('A', os.path.join(project_root, "snapshot_ablation_20261024_231556_A_noHE")),
+        ('B', os.path.join(project_root, "snapshot_ablation_20261024_234614_B_noHE")),
+        ('C', os.path.join(project_root, "snapshot_ablation_20261025_093949_C_noHE")),
+        ('D', os.path.join(project_root, "snapshot_ablation_20261025_075512_D_HE")),
+        ('E', os.path.join(project_root, "snapshot_ablation_20261025_084520_E_HE")),
     ]
 
     # 外層迴圈：切換資料集 (Real -> Syn)

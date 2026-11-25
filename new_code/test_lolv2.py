@@ -73,7 +73,12 @@ if __name__ == '__main__':
 
     # ── 要跑的 snapshot 資料夾清單（直接填絕對路徑）────────────
     snapshot_dirs = [
-        r"D:\My_Master_Project\snapshot_ablation_20260602_210231_E_HE"
+        #r"D:\My_Master_Project\snapshot_20261014_090700_HE2.5_lol2"
+        r"D:\My_Master_Project\snapshot_ablation_20261024_231556_A_noHE",
+        r"D:\My_Master_Project\snapshot_ablation_20261024_234614_B_noHE",
+        r"D:\My_Master_Project\snapshot_ablation_20261025_075512_D_HE",
+        r"D:\My_Master_Project\snapshot_ablation_20261025_084520_E_HE"
+        #r"D:\My_Master_Project\snapshot_20261014_131009_HE2.5_lol12"
     ]
 
     for s_dir in snapshot_dirs:
