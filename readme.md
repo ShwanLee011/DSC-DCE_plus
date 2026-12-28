@@ -154,14 +154,10 @@ DSFD 執行仍需要網路來安裝套件與下載權重（除非兩者已在本
 
 | 資料夾 | 約略內容 |
 | --- | --- |
-| `Training Images(LOLV2 Real+Syn)/` | 1,589 張 PNG，約 426 MB |
-| `Test Images/` | 約 12,415 個檔案、4.3 GB；含 LOLv1（15 張）、LOLv2 Real／Synthetic 測試影像及 Ground Truth，另有 6,000 張 DarkFace 影像和 6,000 個標註文字檔 |
-| `Test results/` | 約 20,843 個檔案、5.3 GB；含本研究各 Epoch 輸出、競品基準結果與 DarkFace 偵測結果 |
 | `code/` | 訓練、測試、評估及人臉偵測程式；另含競品程式和權重 |
 | `Ablation snapshot/` | A–E 五組各一份 Epoch48 權重 |
 | `face_detector/` | OpenCV SSD 偵測器的設定和權重 |
-| `Test results/result_darkface/Epoch48/` | 5,394 張影像及 DSFD 偵測 CSV；與 6,000 張輸入相比，輸出影像不完整 |
-| `Eval_summary/`、`Ablation_Eval/` | 彙整報表與消融實驗 CSV |
+
 
 ## 重現實驗前要確認
 
